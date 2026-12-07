@@ -1,0 +1,22 @@
+# Development overrides (loaded automatically by `docker compose up`).
+# Production ignores this file: docker compose -f docker-compose.yml up -d
+#
+# Hot reload: run the database here and the apps on the host with `pnpm dev`
+# (web http://localhost:3000, realtime http://localhost:4000), or run the full
+# stack behind Caddy at https://localhost.
+services:
+  db:
+    ports:
+      - "127.0.0.1:5432:5432"
+
+  web:
+    environment:
+      LOG_LEVEL: ${LOG_LEVEL:-debug}
+
+  realtime:
+    environment:
+      LOG_LEVEL: ${LOG_LEVEL:-debug}
+
+  worker:
+    environment:
+      LOG_LEVEL: ${LOG_LEVEL:-debug}

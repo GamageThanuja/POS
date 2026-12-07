@@ -1,34 +1,213 @@
-# Local services. Supabase itself is the cloud project in .env.local, or a local
-# stack via the Supabase CLI (`pnpm dlx supabase start`), see README.
-services:
-  # HTML → PDF for receipts, statements, POs and reports.
-  gotenberg:
-    image: gotenberg/gotenberg:8
-    command: ["gotenberg", "--api-timeout=60s", "--log-level=warn"]
-    ports:
-      - "3001:3000"
-    restart: unless-stopped
-    healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://localhost:3000/health"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
+# Restaurant POS — production stack (one server or on-site mini PC).
+#
+#   pnpm setup:env && docker compose up -d --build     → https://localhost
+#
+# docker-compose.override.yml (development) is loaded automatically when present.
+# Production: docker compose -f docker-compose.yml up -d --build
+#
+# Secrets come from .env (git-ignored, created by `pnpm setup:env`).
 
-  # Disposable Postgres for integration tests (TEST_DATABASE_URL). Not Supabase:
-  # no auth/storage schemas. Start with: docker compose --profile localdb up -d
+name: pos
+
+x-node-service: &node-service
+  restart: unless-stopped
+  init: true
+  read_only: true
+  tmpfs:
+    - /tmp
+  security_opt:
+    - no-new-privileges:true
+  logging:
+    driver: json-file
+    options: { max-size: "20m", max-file: "5" }
+
+x-app-env: &app-env
+  TZ: ${TZ:-Asia/Colombo}
+  NODE_ENV: production
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+  DATABASE_URL: postgresql://pos_app:${DB_APP_PASSWORD:?run pnpm setup:env}@db:5432/${POSTGRES_DB:-pos}
+  APP_URL: ${APP_URL:-https://localhost}
+  DEFAULT_TIMEZONE: ${DEFAULT_TIMEZONE:-Asia/Colombo}
+  DEFAULT_CURRENCY: ${DEFAULT_CURRENCY:-LKR}
+
+services:
+  db:
+    image: postgres:18.7-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run pnpm setup:env}
+      POSTGRES_DB: ${POSTGRES_DB:-pos}
+      TZ: ${TZ:-Asia/Colombo}
+      PGTZ: ${TZ:-Asia/Colombo}
+    # PostgreSQL 18 images keep data under /var/lib/postgresql/<major>/docker.
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    shm_size: 256mb
+    healthcheck:
+      test: ["CMD-SHELL", 'pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+    logging:
+      driver: json-file
+      options: { max-size: "20m", max-file: "5" }
+
+  # One-shot: create roles, run migrations and the seed, then exit.
+  migrate:
+    build:
+      context: .
+      dockerfile: packages/db/Dockerfile
+    image: pos-migrate:local
+    restart: "no"
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      TZ: ${TZ:-Asia/Colombo}
+      NODE_ENV: production
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      ADMIN_DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-pos}
+      MIGRATION_DATABASE_URL: postgresql://pos_owner:${DB_OWNER_PASSWORD:?run pnpm setup:env}@db:5432/${POSTGRES_DB:-pos}
+      DB_OWNER_PASSWORD: ${DB_OWNER_PASSWORD}
+      DB_APP_PASSWORD: ${DB_APP_PASSWORD:?run pnpm setup:env}
+    security_opt:
+      - no-new-privileges:true
+
+  web:
+    <<: *node-service
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    image: pos-web:local
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    environment:
+      <<: *app-env
+      SESSION_SECRET: ${SESSION_SECRET:?run pnpm setup:env}
+      PIN_PEPPER: ${PIN_PEPPER:?run pnpm setup:env}
+      APP_ENCRYPTION_KEY: ${APP_ENCRYPTION_KEY:?run pnpm setup:env}
+      UPLOADS_DIR: /data/uploads
+      REALTIME_INTERNAL_URL: http://realtime:4000
+      EMAIL_DRIVER: ${EMAIL_DRIVER:-console}
+      SMS_DRIVER: ${SMS_DRIVER:-console}
+    volumes:
+      - uploads:/data/uploads
+    tmpfs:
+      - /tmp
+      - /app/apps/web/.next/cache:uid=1000,gid=1000
+
+  realtime:
+    <<: *node-service
+    build:
+      context: .
+      dockerfile: apps/realtime/Dockerfile
+    image: pos-realtime:local
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    environment:
+      <<: *app-env
+      REALTIME_PORT: 4000
+
+  worker:
+    <<: *node-service
+    build:
+      context: .
+      dockerfile: apps/worker/Dockerfile
+    image: pos-worker:local
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    environment:
+      <<: *app-env
+      EMAIL_DRIVER: ${EMAIL_DRIVER:-console}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      EMAIL_FROM: ${EMAIL_FROM:-POS <no-reply@example.com>}
+      SMS_DRIVER: ${SMS_DRIVER:-console}
+      SMS_HTTP_URL: ${SMS_HTTP_URL:-}
+      SMS_HTTP_API_KEY: ${SMS_HTTP_API_KEY:-}
+      SMS_SENDER_ID: ${SMS_SENDER_ID:-}
+
+  # HTTPS reverse proxy: one origin for the POS and the Socket.IO path.
+  # SITE_ADDRESS=localhost → Caddy's local CA; a real domain → Let's Encrypt.
+  caddy:
+    image: caddy:2.11.9-alpine
+    restart: unless-stopped
+    depends_on:
+      web: { condition: service_healthy }
+      realtime: { condition: service_healthy }
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-localhost}
+      TZ: ${TZ:-Asia/Colombo}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./docker/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:2019/config/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    logging:
+      driver: json-file
+      options: { max-size: "20m", max-file: "5" }
+
+  # Nightly pg_dump at 02:00 Asia/Colombo, 30 days kept (NFR-07).
+  # Restore: scripts/restore.sh <file> (see docs/INSTALL.md).
+  db-backup:
+    image: postgres:18.7-alpine
+    restart: unless-stopped
+    depends_on:
+      db: { condition: service_healthy }
+    entrypoint: ["/bin/sh", "/usr/local/bin/backup-loop.sh"]
+    environment:
+      TZ: ${TZ:-Asia/Colombo}
+      PGHOST: db
+      PGUSER: ${POSTGRES_USER:-postgres}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: ${POSTGRES_DB:-pos}
+      BACKUP_AT: ${BACKUP_AT:-02:00}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-30}
+    volumes:
+      - ./docker/backup/backup-loop.sh:/usr/local/bin/backup-loop.sh:ro
+      - ${BACKUP_DIR:-./backups}:/backups
+    healthcheck:
+      test: ["CMD-SHELL", "test -f /tmp/backup-loop-alive"]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  # Disposable PostgreSQL 18 for integration tests (wiped on stop).
+  #   docker compose --profile test up -d --wait testdb
   testdb:
-    image: postgres:16-alpine
-    profiles: ["localdb"]
+    image: postgres:18.7-alpine
+    profiles: ["test"]
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: pos_test
+      TZ: Asia/Colombo
     ports:
-      - "54329:5432"
+      - "127.0.0.1:54329:5432"
     tmpfs:
-      - /var/lib/postgresql/data
+      - /var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d pos_test"]
       interval: 2s
       timeout: 3s
-      retries: 20
+      retries: 30
+
+volumes:
+  postgres_data:
+  uploads:
+  caddy_data:
+  caddy_config:
