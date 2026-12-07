@@ -7,8 +7,8 @@ export default defineConfig({
   dialect: "postgresql",
   schema: "./src/schema/index.ts",
   out: "./migrations",
-  // Migrations run over the direct/session connection, never the transaction pooler.
-  dbCredentials: { url: process.env.DIRECT_DATABASE_URL ?? "" },
+  // drizzle-kit introspects as the schema owner.
+  dbCredentials: { url: process.env.MIGRATION_DATABASE_URL ?? "" },
   schemaFilter: ["public", "reporting"],
   strict: true,
   verbose: true,

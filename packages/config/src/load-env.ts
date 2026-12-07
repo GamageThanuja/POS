@@ -14,10 +14,17 @@ export function findWorkspaceRoot(start: string = process.cwd()): string {
 
 /**
  * Loads `.env` files from the repo root (`.env.local` then `.env`).
- * Variables already present in `process.env` win, so CI/hosting values override files.
+ * Variables already present in `process.env` win, so CI/container values override files.
+ * Outside a workspace (deployed Docker images) there is nothing to load: the
+ * container environment is the only source.
  */
 export function loadRootEnv(start?: string): string[] {
-  const root = findWorkspaceRoot(start);
+  let root: string;
+  try {
+    root = findWorkspaceRoot(start);
+  } catch {
+    return [];
+  }
   const loaded: string[] = [];
   for (const name of [".env.local", ".env"]) {
     const file = join(root, name);

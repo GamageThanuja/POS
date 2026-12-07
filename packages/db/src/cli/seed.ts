@@ -1,4 +1,4 @@
-import { dbEnvSchema, parseEnv } from "@pos/config/env";
+import { dbToolEnvSchema, parseEnv } from "@pos/config/env";
 import { loadRootEnv } from "@pos/config/load-env";
 import { createLogger } from "@pos/config/logger";
 import { createDb } from "../client";
@@ -7,11 +7,11 @@ import { seeds } from "../seeds";
 const log = createLogger({ name: "db:seed" });
 
 loadRootEnv();
-const env = parseEnv(dbEnvSchema, process.env);
-const { db, close } = createDb(env.DIRECT_DATABASE_URL, { max: 1 });
+const env = parseEnv(dbToolEnvSchema, process.env);
+const { db, close } = createDb(env.MIGRATION_DATABASE_URL, { max: 1 });
 try {
   if (seeds.length === 0) {
-    log.info("no seed modules registered yet (demo data arrives with M1+)");
+    log.info("no seed modules registered yet (the seed arrives with M1)");
   }
   await db.transaction(async (tx) => {
     for (const seed of seeds) {

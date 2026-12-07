@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { loadEnvConfig } from "@next/env";
 import type { NextConfig } from "next";
 
-// One .env.local at the monorepo root serves web, worker and db tooling.
+// One .env at the monorepo root serves web, realtime, worker and db tooling.
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 loadEnvConfig(root, process.env.NODE_ENV !== "production");
 
@@ -18,8 +18,10 @@ const securityHeaders = [
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
+  output: "standalone",
   outputFileTracingRoot: root,
-  transpilePackages: ["@pos/core", "@pos/ui", "@pos/config"],
+  transpilePackages: ["@pos/core", "@pos/ui", "@pos/config", "@pos/db", "@pos/contracts"],
+  serverExternalPackages: ["pino", "postgres"],
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },

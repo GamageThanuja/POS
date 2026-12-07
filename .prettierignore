@@ -9,3 +9,6 @@ test-results
 packages/db/migrations/meta
 *.pdf
 PROMPT.md
+apps/print-agent
+docs/URS.md
+docs/PROMPT_PHASE1.md

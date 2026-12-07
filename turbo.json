@@ -1,23 +1,26 @@
 {
   "$schema": "https://turbo.build/schema.json",
-  "globalDependencies": [".env.local"],
+  "globalDependencies": [".env"],
   "globalEnv": ["NODE_ENV", "CI"],
   "globalPassThroughEnv": [
-    "NEXT_PUBLIC_*",
-    "SUPABASE_*",
     "DATABASE_URL",
-    "DIRECT_DATABASE_URL",
+    "ADMIN_DATABASE_URL",
+    "MIGRATION_DATABASE_URL",
     "TEST_DATABASE_URL",
+    "POSTGRES_*",
+    "DB_*",
     "APP_*",
+    "SESSION_SECRET",
+    "PIN_PEPPER",
     "DEFAULT_*",
-    "GOTENBERG_URL",
+    "UPLOADS_DIR",
+    "REALTIME_*",
     "EMAIL_*",
     "SMTP_*",
-    "RESEND_API_KEY",
     "SMS_*",
-    "TWILIO_*",
-    "SENTRY_DSN",
     "LOG_LEVEL",
+    "E2E_BASE_URL",
+    "PORT",
     "SKIP_ENV_VALIDATION"
   ],
   "tasks": {
@@ -25,9 +28,14 @@
       "dependsOn": ["^build"],
       "outputs": [".next/**", "!.next/cache/**", "dist/**"]
     },
-    "dev": { "cache": false, "persistent": true },
+    "dev": {
+      "cache": false,
+      "persistent": true
+    },
     "lint": {},
     "typecheck": {},
-    "test": { "outputs": [] }
+    "test": {
+      "outputs": ["coverage/**"]
+    }
   }
 }

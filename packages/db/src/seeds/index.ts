@@ -7,7 +7,7 @@ export interface SeedModule {
 
 /**
  * Ordered seed modules, all run in one transaction by `pnpm db:seed`.
- * Empty in M0: the demo tenant ("Demo Café & Store") needs the M1 tenancy
- * schema, items come with M3 and the chart of accounts with M4.
+ * Empty in M0: the seed (outlet, floor plan, menu, users) arrives with the
+ * M1 schema (docs/PROMPT_PHASE1.md §5.6).
  */
 export const seeds: SeedModule[] = [];

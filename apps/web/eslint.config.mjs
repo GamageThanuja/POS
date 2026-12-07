@@ -11,14 +11,14 @@ const config = [
   ...base,
   {
     rules: {
-      // Server-only secrets must never be imported from client components.
+      // Server-only modules (DB, secrets) must never reach client components.
       "no-restricted-imports": [
         "error",
         {
-          paths: [
+          patterns: [
             {
-              name: "@/lib/supabase/admin",
-              message: "Admin (secret key) client is server-only. Import it only from server code.",
+              group: ["@/lib/server/*", "@/env.server", "@pos/db", "@pos/db/*"],
+              message: "Server-only module. Import it only from server code.",
             },
           ],
         },
@@ -26,7 +26,12 @@ const config = [
     },
   },
   {
-    files: ["src/app/**/actions.ts", "src/lib/**/*.server.ts", "src/server/**/*.ts"],
+    files: [
+      "src/app/**/route.ts",
+      "src/app/**/page.tsx",
+      "src/app/**/actions.ts",
+      "src/lib/server/**/*.ts",
+    ],
     rules: { "no-restricted-imports": "off" },
   },
 ];

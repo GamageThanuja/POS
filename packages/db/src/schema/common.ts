@@ -1,11 +1,11 @@
 import { sql } from "drizzle-orm";
 import { bigint, numeric, timestamp, uuid } from "drizzle-orm/pg-core";
 
-/** UUIDv7 primary key. Clients may supply the id (offline POS); the DB default covers server inserts. */
+/** UUIDv7 primary key (PostgreSQL 18 `uuidv7()`). Offline clients supply their own v7 id. */
 export const idColumn = () =>
   uuid("id")
     .primaryKey()
-    .default(sql`uuid_generate_v7()`);
+    .default(sql`uuidv7()`);
 
 /** Money in integer minor units (CLAUDE.md rule 1). Pair with a currency column. */
 export const moneyColumn = (name: string) => bigint(name, { mode: "bigint" });

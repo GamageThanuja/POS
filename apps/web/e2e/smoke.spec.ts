@@ -1,26 +1,34 @@
 import { expect, test } from "@playwright/test";
 
-test("login page renders an accessible form", async ({ page }) => {
-  await page.goto("/login");
-  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
-  await expect(page.getByLabel("Email")).toBeVisible();
-  await expect(page.getByLabel("Password")).toBeVisible();
+test("liveness endpoint answers", async ({ request }) => {
+  const res = await request.get("/api/health");
+  expect(res.status()).toBe(200);
+  expect(await res.json()).toEqual({ status: "ok", service: "web" });
 });
 
-test("client-side validation blocks an empty submit", async ({ page }) => {
-  await page.goto("/login");
-  await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByText("Enter a valid email address")).toBeVisible();
+test("readiness reports database and realtime", async ({ request }) => {
+  const res = await request.get("/api/health/ready");
+  const body = await res.json();
+  expect(Object.keys(body.checks).sort()).toEqual(["database", "realtime"]);
+  expect(body.checks.database.ok).toBe(true);
 });
 
-test("anonymous users are redirected to /login with a return path", async ({ page }) => {
-  await page.goto("/finance");
-  await expect(page).toHaveURL(/\/login\?next=%2Ffinance$/);
+test("status page renders without console errors", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("console", (m) => {
+    if (m.type() === "error" || m.type() === "warning") errors.push(m.text());
+  });
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Restaurant POS" })).toBeVisible();
+  await expect(page.getByText("Database")).toBeVisible();
+  expect(errors).toEqual([]);
 });
 
-test("security headers are set", async ({ request }) => {
-  const res = await request.get("/login");
-  expect(res.headers()["x-frame-options"]).toBe("DENY");
-  expect(res.headers()["x-content-type-options"]).toBe("nosniff");
-  expect(res.headers()["x-powered-by"]).toBeUndefined();
+test("security and correlation headers are set", async ({ request }) => {
+  const res = await request.get("/api/health");
+  const h = res.headers();
+  expect(h["x-frame-options"]).toBe("DENY");
+  expect(h["x-content-type-options"]).toBe("nosniff");
+  expect(h["x-powered-by"]).toBeUndefined();
+  expect(h["x-request-id"]).toMatch(/^[0-9a-f-]{36}$/);
 });

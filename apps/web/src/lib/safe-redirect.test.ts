@@ -15,7 +15,7 @@ describe("safeNextPath", () => {
       undefined,
       42,
     ]) {
-      expect(safeNextPath(bad)).toBe("/dashboard");
+      expect(safeNextPath(bad)).toBe("/floor");
     }
   });
 });

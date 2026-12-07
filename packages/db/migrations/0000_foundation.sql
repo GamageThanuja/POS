@@ -1,25 +1,32 @@
--- M0 foundation. Business tables start in M1.
+-- M0 foundation (runs as pos_owner after `bootstrap` has created the roles).
+-- Business tables start in M1.
 
--- Schema for reporting SQL views (RPT-*, populated from M9).
+-- Reporting views live in their own schema (FR-RPT-*, Phase 2 back office).
 CREATE SCHEMA IF NOT EXISTS reporting;
 --> statement-breakpoint
+GRANT USAGE ON SCHEMA public, reporting TO pos_app;
+--> statement-breakpoint
 
--- UUIDv7 for server-side defaults (CLAUDE.md rule 3). Clients may supply their own v7 ids.
--- Layout: 48-bit Unix ms timestamp | version 7 | 12 random bits | variant 10 | 62 random bits.
--- Randomness comes from gen_random_uuid() (core since PG13), so pgcrypto is not required.
-CREATE OR REPLACE FUNCTION public.uuid_generate_v7()
+-- Everything pos_owner creates later is usable by the application role.
+-- Tables that must be append-only (audit_log) revoke UPDATE/DELETE explicitly (FR-RPT-03).
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO pos_app;
+--> statement-breakpoint
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO pos_app;
+--> statement-breakpoint
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT EXECUTE ON FUNCTIONS TO pos_app;
+--> statement-breakpoint
+ALTER DEFAULT PRIVILEGES IN SCHEMA reporting GRANT SELECT ON TABLES TO pos_app;
+--> statement-breakpoint
+
+-- Tenant of the current transaction for row level security policies.
+-- The app sets it with set_config('app.tenant_id', <uuid>, true) inside each transaction.
+-- Returns NULL when unset, so policies of the form tenant_id = app_tenant_id() match nothing.
+CREATE OR REPLACE FUNCTION public.app_tenant_id()
 RETURNS uuid
-LANGUAGE plpgsql
-VOLATILE
+LANGUAGE sql
+STABLE
 PARALLEL SAFE
 SET search_path = pg_catalog
 AS $$
-DECLARE
-  b bytea := substring(int8send((extract(epoch FROM clock_timestamp()) * 1000)::bigint) FROM 3)
-             || substring(uuid_send(gen_random_uuid()) FROM 7 FOR 10);
-BEGIN
-  b := set_byte(b, 6, (get_byte(b, 6) & 15) | 112);  -- version 7
-  b := set_byte(b, 8, (get_byte(b, 8) & 63) | 128);  -- RFC 4122 variant
-  RETURN encode(b, 'hex')::uuid;
-END
+  SELECT NULLIF(current_setting('app.tenant_id', true), '')::uuid
 $$;

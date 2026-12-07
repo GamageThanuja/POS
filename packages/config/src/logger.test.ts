@@ -22,14 +22,14 @@ describe("logger", () => {
         password: "hunter2",
         user: { email: "a@b.c", token: "tok-123" },
         req: { headers: { authorization: "Bearer xyz" } },
-        cfg: { SUPABASE_SECRET_KEY: "sb_secret_abc" },
+        cfg: { SESSION_SECRET: "sess_secret_abc", PIN_PEPPER: "pepper_abc" },
       },
       "hello",
     );
     const out = lines.join("");
     expect(out).toContain("hello");
     expect(out).toContain("a@b.c");
-    for (const secret of ["hunter2", "tok-123", "Bearer xyz", "sb_secret_abc"]) {
+    for (const secret of ["hunter2", "tok-123", "Bearer xyz", "sess_secret_abc", "pepper_abc"]) {
       expect(out).not.toContain(secret);
     }
     expect(out).toContain("[REDACTED]");

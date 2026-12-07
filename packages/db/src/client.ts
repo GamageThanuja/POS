@@ -11,14 +11,11 @@ export interface DbHandle {
   close: () => Promise<void>;
 }
 
-/**
- * Creates a Drizzle client over postgres.js.
- * `prepare: false` is required behind the Supabase transaction pooler (port 6543).
- */
+/** Creates a Drizzle client over postgres.js (direct connection to PostgreSQL 18). */
 export function createDb(url: string, options: { max?: number; prepare?: boolean } = {}): DbHandle {
   const sql = postgres(url, {
     max: options.max ?? 10,
-    prepare: options.prepare ?? false,
+    prepare: options.prepare ?? true,
     onnotice: () => {},
   });
   return { db: drizzle(sql, { schema }), sql, close: () => sql.end({ timeout: 5 }) };

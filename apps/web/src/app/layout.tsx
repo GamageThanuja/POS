@@ -4,8 +4,9 @@ import { Providers } from "@/components/providers";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: { default: "POS Platform", template: "%s · POS Platform" },
-  description: "Point of sale, inventory and finance for multi-outlet businesses",
+  title: { default: "Restaurant POS", template: "%s · Restaurant POS" },
+  description:
+    "Restaurant point of sale: floor plan, orders, kitchen display, billing and cash control",
 };
 
 export const viewport: Viewport = {

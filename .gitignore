@@ -25,3 +25,7 @@ blob-report
 .vscode/*
 !.vscode/extensions.json
 *.log
+
+# local runtime data
+backups
+.data

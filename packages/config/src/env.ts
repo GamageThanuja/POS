@@ -1,9 +1,10 @@
 import { z } from "zod";
 
 /**
- * Environment contract. `clientEnvSchema` may only hold `NEXT_PUBLIC_*` values,
- * because those are inlined into the browser bundle. Everything secret lives in
- * `serverEnvSchema` and must only be parsed in server code.
+ * Environment contract. Secrets come from the git-ignored root `.env`
+ * (created by `pnpm setup:env`) or from the container environment.
+ * There are no public (`NEXT_PUBLIC_*`) secrets: the browser only talks to
+ * the same origin, so nothing secret is ever inlined into the client bundle.
  */
 
 const nonEmpty = z.string().trim().min(1);
@@ -13,63 +14,61 @@ const optionalString = z
   .optional()
   .transform((v) => (v === "" ? undefined : v));
 
-export const clientEnvSchema = z.object({
-  NEXT_PUBLIC_SUPABASE_URL: z.url(),
-  NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: nonEmpty,
-});
-
 const postgresUrl = z
   .string()
   .trim()
   .regex(/^postgres(ql)?:\/\//, "must be a postgres:// or postgresql:// URL");
 
-export const serverEnvSchema = clientEnvSchema.extend({
-  NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
-  LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace"]).default("info"),
+/** A random secret of at least 32 bytes, base64 or hex encoded. */
+const secret32 = nonEmpty.refine(
+  (v) => {
+    const bytes = /^[0-9a-f]+$/i.test(v) ? v.length / 2 : Buffer.from(v, "base64").length;
+    return bytes >= 32;
+  },
+  { message: "must be at least 32 random bytes (run pnpm setup:env)" },
+);
 
-  SUPABASE_SECRET_KEY: nonEmpty,
+const nodeEnv = z.enum(["development", "test", "production"]).default("development");
+const logLevel = z.enum(["fatal", "error", "warn", "info", "debug", "trace"]).default("info");
+
+export const serverEnvSchema = z.object({
+  NODE_ENV: nodeEnv,
+  LOG_LEVEL: logLevel,
+
+  /** Application role (pos_app): row level security applies to it. */
   DATABASE_URL: postgresUrl,
-  DIRECT_DATABASE_URL: postgresUrl,
 
   APP_URL: z.url(),
-  APP_ENCRYPTION_KEY: nonEmpty.refine(
-    (v) => {
-      try {
-        return Buffer.from(v, "base64").length === 32;
-      } catch {
-        return false;
-      }
-    },
-    { message: "must be 32 bytes, base64-encoded (openssl rand -base64 32)" },
-  ),
+  /** Signs session and CSRF tokens. */
+  SESSION_SECRET: secret32,
+  /** HMAC pepper for the PIN lookup key HMAC(pepper, outlet_id‖pin). */
+  PIN_PEPPER: secret32,
+  /** AES-256-GCM key for provider credentials stored in settings. */
+  APP_ENCRYPTION_KEY: secret32,
+
   DEFAULT_TIMEZONE: nonEmpty.default("Asia/Colombo"),
   DEFAULT_CURRENCY: z
     .string()
     .regex(/^[A-Z]{3}$/)
     .default("LKR"),
 
-  GOTENBERG_URL: z.url().default("http://localhost:3001"),
+  UPLOADS_DIR: nonEmpty.default("/data/uploads"),
+  /** Internal URL the web app uses to reach apps/realtime health. */
+  REALTIME_INTERNAL_URL: z.url().default("http://localhost:4000"),
 
-  EMAIL_DRIVER: z.enum(["console", "smtp", "resend"]).default("console"),
+  EMAIL_DRIVER: z.enum(["console", "smtp"]).default("console"),
   SMTP_HOST: optionalString,
   SMTP_PORT: z.coerce.number().int().positive().default(587),
   SMTP_USER: optionalString,
   SMTP_PASSWORD: optionalString,
-  RESEND_API_KEY: optionalString,
   EMAIL_FROM: nonEmpty.default("POS <no-reply@example.com>"),
 
-  SMS_DRIVER: z.enum(["console", "http", "twilio"]).default("console"),
+  SMS_DRIVER: z.enum(["console", "http"]).default("console"),
   SMS_HTTP_URL: optionalString,
   SMS_HTTP_API_KEY: optionalString,
   SMS_SENDER_ID: optionalString,
-  TWILIO_ACCOUNT_SID: optionalString,
-  TWILIO_AUTH_TOKEN: optionalString,
-  TWILIO_FROM: optionalString,
-
-  SENTRY_DSN: optionalString,
 });
 
-export type ClientEnv = z.infer<typeof clientEnvSchema>;
 export type ServerEnv = z.infer<typeof serverEnvSchema>;
 
 export class EnvValidationError extends Error {
@@ -77,7 +76,7 @@ export class EnvValidationError extends Error {
     super(
       "Invalid or missing environment variables:\n" +
         issues.map((i) => `  - ${i.key}: ${i.message}`).join("\n") +
-        "\nCopy .env.example to .env.local at the repo root and fill it in.",
+        "\nRun `pnpm setup:env` to create .env at the repo root.",
     );
     this.name = "EnvValidationError";
   }
@@ -108,10 +107,29 @@ export function serverEnv(): ServerEnv {
   return cachedServerEnv;
 }
 
-/** Subset needed by database tooling (migrate/seed/worker) without web-only keys. */
-export const dbEnvSchema = z.object({
-  NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
-  DATABASE_URL: postgresUrl,
-  DIRECT_DATABASE_URL: postgresUrl,
+/** Database tooling: bootstrap (superuser), migrations (owner) and seeding. */
+export const dbToolEnvSchema = z.object({
+  NODE_ENV: nodeEnv,
+  LOG_LEVEL: logLevel,
+  /** Superuser URL, used only to create/update the pos_owner and pos_app roles. */
+  ADMIN_DATABASE_URL: postgresUrl,
+  /** Schema owner (pos_owner): runs migrations and seeds. */
+  MIGRATION_DATABASE_URL: postgresUrl,
+  DB_OWNER_PASSWORD: nonEmpty,
+  DB_APP_PASSWORD: nonEmpty,
 });
-export type DbEnv = z.infer<typeof dbEnvSchema>;
+export type DbToolEnv = z.infer<typeof dbToolEnvSchema>;
+
+/** Worker and realtime services: app role plus logging. */
+export const serviceEnvSchema = z.object({
+  NODE_ENV: nodeEnv,
+  LOG_LEVEL: logLevel,
+  DATABASE_URL: postgresUrl,
+});
+export type ServiceEnv = z.infer<typeof serviceEnvSchema>;
+
+export const realtimeEnvSchema = serviceEnvSchema.extend({
+  REALTIME_PORT: z.coerce.number().int().positive().default(4000),
+  APP_URL: z.url(),
+});
+export type RealtimeEnv = z.infer<typeof realtimeEnvSchema>;
