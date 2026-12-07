@@ -2,40 +2,44 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, phase-1-pos]
   pull_request:
 
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
-# Placeholder values only: CI never talks to the real Supabase project.
+# CI-only placeholder secrets. The service container below is disposable.
 env:
-  NEXT_PUBLIC_SUPABASE_URL: https://ci-placeholder.supabase.co
-  NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb_publishable_ci
-  SUPABASE_SECRET_KEY: sb_secret_ci
-  DATABASE_URL: postgresql://postgres:postgres@localhost:5432/pos_test
-  DIRECT_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/pos_test
+  POSTGRES_PASSWORD: postgres
+  DB_OWNER_PASSWORD: ci-owner-password
+  DB_APP_PASSWORD: ci-app-password
+  ADMIN_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/pos
+  MIGRATION_DATABASE_URL: postgresql://pos_owner:ci-owner-password@localhost:5432/pos
+  DATABASE_URL: postgresql://pos_app:ci-app-password@localhost:5432/pos
   TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/pos_test
   APP_URL: http://localhost:3000
-  APP_ENCRYPTION_KEY: Y2ktb25seS1ub3QtYS1yZWFsLWtleS0zMi1ieXRlcyE=
+  SESSION_SECRET: 6369000000000000000000000000000000000000000000000000000000000001
+  PIN_PEPPER: 6369000000000000000000000000000000000000000000000000000000000002
+  APP_ENCRYPTION_KEY: 6369000000000000000000000000000000000000000000000000000000000003
+  UPLOADS_DIR: /tmp/uploads
   TURBO_TELEMETRY_DISABLED: 1
 
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     services:
       postgres:
-        image: postgres:16-alpine
+        image: postgres:18.7-alpine
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: pos_test
+          POSTGRES_DB: pos
         ports: ["5432:5432"]
         options: >-
-          --health-cmd "pg_isready -U postgres -d pos_test"
-          --health-interval 2s --health-timeout 3s --health-retries 20
+          --health-cmd "pg_isready -U postgres -d pos"
+          --health-interval 2s --health-timeout 3s --health-retries 30
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -44,11 +48,14 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Create the integration-test database
+        run: psql postgresql://postgres:postgres@localhost:5432/pos -c "create database pos_test"
       - run: pnpm format:check
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm db:migrate
+      - run: pnpm db:seed
       - run: pnpm build
       - name: Playwright browsers
         run: pnpm --filter web exec playwright install --with-deps chromium
@@ -60,3 +67,38 @@ jobs:
           name: playwright-report
           path: apps/web/playwright-report
           retention-days: 7
+
+  security:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Dependency audit (high and critical fail the build)
+        run: pnpm audit --audit-level high
+      - name: Secret scan over the full history
+        run: docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.30.0 git /repo --redact --exit-code 1
+
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate .env
+        run: node scripts/setup-env.mjs
+      - name: Build and start the full stack
+        run: docker compose -f docker-compose.yml up -d --build --wait
+      - name: Health over HTTPS
+        run: |
+          curl -fsk https://localhost/api/health
+          curl -fsk https://localhost/api/health/ready
+      - name: Logs on failure
+        if: failure()
+        run: docker compose -f docker-compose.yml logs --tail 200
