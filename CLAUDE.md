@@ -27,6 +27,7 @@ Out of Phase 1 (design the data model and APIs so Phase 2 plugs in without rewri
   - `packages/core` – pure domain logic, no I/O, 100% unit-test coverage: money, totals engine, splits, change, shift maths, Z aggregation, posting rules, permission/limit checks, ESC/POS document models.
   - `packages/contracts` – Zod schemas and TS types shared by web, realtime, worker and print agent.
   - `packages/ui` – shared touch-first components.
+  - `packages/notifications` – SMS and email adapters used by the worker's outbox.
   - `packages/config` – shared tsconfig/ESLint, env schema, pino logger.
 - **Database:** local **PostgreSQL 18** in Docker. No Supabase. Access is server-side only through Drizzle, with a **transaction** for every business operation.
 - **Auth:** the app's own sessions: PIN login on registered devices, argon2id PIN hashes plus an HMAC lookup key, httpOnly + Secure + SameSite=Strict DB-backed session cookies, CSRF protection on mutations.

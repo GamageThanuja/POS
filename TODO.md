@@ -1,201 +1,118 @@
-# TODO — Version 1: POS + Inventory + Finance (web)
+# TODO — Phase 1 Restaurant POS
 
-Source of truth: `docs/SRS_POS_Platform_v1.1.pdf`. Rules: `CLAUDE.md`.
-Tick `[x]` when an item is done and tested. Each milestone ends with its **Definition of Done (DoD)**. The next milestone starts only after the DoD passes and the owner approves.
+Source of truth: `docs/URS.md`. Build plan: `docs/PROMPT_PHASE1.md`. Rules: `CLAUDE.md`.
+Tick `[x]` when an item is done and tested. Each milestone ends with its **Definition of Done (DoD)**: all its URS requirements implemented and tested, no lint/type errors, no console errors in Chrome, docs updated, `docker compose up` from a clean clone works. The owner approves each milestone before the next starts.
 
-**Out of v1:** customer QR portal (CP-*), native mobile app, KDS screen, loyalty, gift cards, vouchers, delivery dispatch, payment gateways and terminal integration.
+## Next steps
 
----
+- M0 rework done on `phase-1-pos`, waiting for owner review. Next: M1 (write `docs/plans/M1.md` with the full schema; look at W1–W4, W5b, W5c, W6, W8 left, W9, W10 and W18 first).
+- Owner action: add the Chrome DevTools MCP server (see M0 below).
 
-## M0 — Foundation & developer setup
+## Owner decisions
 
-- [x] Inspect the existing repo (`GamageThanuja/POS`); record findings in `docs/plans/M0.md`
-- [x] pnpm + Turborepo monorepo: `apps/web`, `apps/worker`, `packages/{db,core,notifications,ui,config}`
-- [x] TypeScript strict, ESLint, Prettier, shared tsconfig and lint config
-- [x] Next.js 15 App Router + Tailwind + shadcn/ui + TanStack Query + React Hook Form/Zod in `apps/web`
-- [x] Drizzle ORM setup, migration scripts, `pnpm db:migrate`, `pnpm db:seed`, `pnpm db:reset`
-- [x] Supabase clients: browser (publishable key), server (secret key, server-only module with an `import "server-only"` guard)
-- [x] Env validation with Zod (`packages/config/env.ts`); fail fast on missing variables; `.env.example` complete
-- [x] `docker-compose.yml` with Gotenberg (and optional local Supabase via the Supabase CLI)
-- [x] Vitest + Playwright configured; example tests passing
-- [x] GitHub Actions CI: install → lint → typecheck → unit tests → build
-- [x] `packages/core/money`: integer minor units, currency, add/subtract/multiply/allocate, rounding modes (with tests)
-- [x] UUIDv7 helper, `Result` and error types, structured logger (pino) with secret redaction
-- [x] App shell: authenticated layout, sidebar nav (POS, Inventory, Purchasing, Finance, Reports, Admin), light/dark theme
-- [x] `README.md` with setup steps
-- **DoD:** fresh clone → `pnpm i && pnpm db:migrate && pnpm dev` works; CI green; money tests pass.
-
-## M1 — Tenancy, identity, access control & audit (ADM-01..05, NFR-S)
-
-- [ ] Schema: `tenant`, `outlet`, `location` (outlet/warehouse/central kitchen), `register`, `device`, `floor`, `dining_table`
-- [ ] Schema: `app_user` (linked to Supabase Auth user), `role`, `permission`, `role_permission`, `user_role`, `user_outlet_scope`
-- [ ] Seed default roles: Owner/Admin, Outlet Manager/Supervisor, Cashier, Waiter, Storekeeper, Purchasing Officer, Accountant
-- [ ] Permission catalogue (e.g. `pos.sale.create`, `pos.refund`, `pos.discount.above_limit`, `inv.adjust.approve`, `fin.period.lock`…)
-- [ ] Server-side `requirePermission(perm, outletId?)` guard used by every route/action
-- [ ] RLS policies on all tables (tenant isolation) + automated test proving cross-tenant access fails
-- [ ] Supabase Auth: sign-in, sign-out, invite user, reset password, MFA (TOTP) enforced for Owner/Admin/Accountant
-- [ ] Session timeout 30 min idle (back office); login lockout after repeated failures
-- [ ] `audit_log` (actor, device, IP, entity, action, before/after JSON, timestamp) with a generic write helper; tamper-evident hash chain
-- [ ] Approval framework: `approval_rule`, `approval_request`; inline supervisor-PIN approval + remote approval inbox
-- [ ] Admin UI: business profile (logo, tax reg. no., currency, time zone, fiscal year, receipt header/footer), outlets, locations, registers, floors/tables editor, users, roles & permissions matrix, approval rules
-- [ ] Audit log viewer with filters
-- **DoD:** an Owner can create outlets/users/roles; a Cashier is blocked from admin pages and APIs (tested); audit entries are written for every mutation.
-
-## M2 — Notification service: SMS & Email
-
-- [ ] `packages/notifications`: `SmsProvider`, `EmailProvider` interfaces
-- [ ] Email adapters: SMTP (Nodemailer), Resend; SMS adapters: Generic HTTP (configurable URL/auth/body template), Twilio, Console (dev/test)
-- [ ] Schema: `notification_provider_config` (encrypted credentials per tenant), `notification_template` (event × channel × language), `notification_outbox`, `notification_log`, `alert_rule` (event → recipients/roles/outlets)
-- [ ] Credential encryption at rest (AES-256-GCM using a server key from env)
-- [ ] Template engine (Handlebars) with variables, preview, Unicode support (Sinhala/Tamil), SMS segment counter (GSM-7 160 / UCS-2 70)
-- [ ] `apps/worker` with pg-boss: outbox processor, retry with exponential backoff (5 attempts), dead-letter, per-tenant rate limit
-- [ ] Provider delivery-status webhook endpoint (where supported) updating `notification_log`
-- [ ] `notify(event, payload, recipients)` API used by all modules (never call providers directly)
-- [ ] Admin UI: provider setup + "send test", template editor with preview, alert rules, delivery log (masked recipients, status, retries)
-- [ ] Seed default templates (EN) for every v1 event:
-  - [ ] Sale e-receipt (SMS link / email with PDF)
-  - [ ] Refund receipt
-  - [ ] Customer account statement (monthly)
-  - [ ] Purchase order to supplier (email + PDF)
-  - [ ] New device paired (security alert)
-  - [ ] Low stock / reorder alert
-  - [ ] Cash variance above threshold at shift close
-  - [ ] Large refund / void / discount alert
-  - [ ] Approval request pending
-  - [ ] Stock count variance
-  - [ ] Sync exceptions detected
-  - [ ] Scheduled report delivery (daily sales, weekly stock valuation)
-- [ ] Customize Supabase Auth email templates (invite, reset) with tenant branding
-- **DoD:** test-send works through the Console driver and one real provider; failed sends retry and then dead-letter; delivery log shows every attempt.
-
-## M3 — Catalogue & pricing engine (INV-01..08, BR-01, BR-02)
-
-- [ ] Schema: `category`, `item` (type: stock/non-stock/composite/raw material/combo), `item_variant` (SKU, barcode), `uom`, `uom_conversion`, `modifier_group`, `modifier` (with optional stock link), `recipe_line` (BOM)
-- [ ] Schema: `tax`, `tax_rate` (effective-dated, inclusive/exclusive, compound), `tax_category`, `price_list`, `price_list_item` (per outlet/channel/time window), price history
-- [ ] Schema: `service_charge_rule`, `discount_reason`, `rounding_rule`
-- [ ] `packages/core/pricing`: line price → modifiers → line discounts → bill discounts → service charge → taxes → rounding (BR-01/BR-02), exhaustive unit tests incl. tax-inclusive back-calculation
-- [ ] Item master UI: list with search/filter/bulk edit, item form (variants, modifiers, recipe, UoM, tax category, images to Supabase Storage)
-- [ ] Price lists UI; tax setup UI
-- [ ] Barcode generation & label printing (A4 sheet + single label)
-- [ ] CSV/XLSX import/export for items, prices with validation report
-- **DoD:** pricing engine passes all tests; 30 seeded items render correctly; import of a 500-row file succeeds with a row-level error report.
-
-## M4 — Ledger core & inventory core (FIN-01..08, INV-09..19)
-
-**Ledger core**
-
-- [ ] Schema: `account` (CoA tree, type, normal balance), `fiscal_year`, `period` (open/locked), `journal`, `journal_line` (debit, credit, outlet/department dimensions), `posting_rule` (event → account mapping)
-- [ ] Default chart of accounts template seeded (assets, liabilities, equity, income, COGS, expenses, clearing accounts per payment method, rounding, cash over/short, inventory, GRNI, tax payable)
-- [ ] `packages/core/posting`: build balanced journals from domain events; reject unbalanced; reversal helper
-- [ ] Period lock enforcement (BR-09: late items post to next open period with exception flag)
-- [ ] CoA UI, posting-rule mapping UI, manual journal UI (with attachments, approval), journal viewer
-      **Inventory core**
-- [ ] Schema: `stock_level` (item × location), `stock_movement` (immutable ledger), `cost_layer`, `stock_batch` (lot, expiry), `adjustment`, `transfer`, `transfer_line`, `stock_count`, `count_line`, `reorder_setting`
-- [ ] `packages/core/valuation`: Weighted Average Cost (FIFO interface stub behind feature flag), recipe deduction incl. modifier ingredients, UoM conversion
-- [ ] Opening stock import
-- [ ] Adjustments with reason codes + approval over threshold → posts to GL
-- [ ] Transfers: request → dispatch (in transit) → receive with discrepancy capture → GL
-- [ ] Stock counts: full & cycle, blind option, mobile-friendly count screen, variance review, approve → post
-- [ ] Reorder levels per item/location; low-stock scan job → notification
-- [ ] Batch/expiry capture and FEFO pick suggestion; expiry alert job
-- [ ] Negative stock policy setting (allow with alert / block)
-- [ ] Stock on hand / movement ledger screens
-- **DoD:** every stock movement creates a balanced journal; stock valuation = GL inventory account (automated test).
-
-## M5 — POS web (online mode) (POS-01..30, BR-03..08, UC-02..04)
-
-- [ ] Device pairing flow (admin generates code → POS binds to outlet/register); new-device notification
-- [ ] PIN login screen, user switching, auto-lock on inactivity
-- [ ] Shift: open with float; cash in/out with reason; X-report; close with blind denomination count, variance, Z-report; over/short posting; variance alert
-- [ ] Sale screen: category grid, search, barcode scanner (keyboard wedge), PLU entry, weighed items (manual weight)
-- [ ] Modifiers dialog enforcing min/max; line notes; qty edit; price override (permission)
-- [ ] Order types: takeaway, dine-in (table), pickup; customer attach (search/create by phone)
-- [ ] Floor plan with live table status (Realtime); open, move, merge, split tables; hold/park & recall from any register
-- [ ] Discounts (line/bill, % / fixed) with role limits → supervisor approval; automatic promotions hook (simple rules only)
-- [ ] Service charge & tax via pricing engine
-- [ ] Send to kitchen: kitchen-ticket print routing by category/station printer; added items print as new tickets
-- [ ] Payment recording: cash (change calc), card (type, last 4, approval code), wallet/QR (reference), bank transfer (reference + optional slip upload), customer credit account (limit check), store credit; split by tender, by item, equal split (BR-13..15)
-- [ ] Receipt numbering per register (BR rules); receipt print templates 58/80 mm + A4 invoice/tax invoice; reprint marked COPY (audited)
-- [ ] E-receipt via SMS/email (M2) with public signed receipt link
-- [ ] Voids (reason, approval when sent/paid) and refunds against original receipt (partial/full, refund tender, restock vs wastage) → refund notification
-- [ ] Cash drawer "No Sale" (permission, audited)
-- [ ] Atomic sale transaction: order + payments + stock movements + journals in one DB transaction
-- [ ] POS UX: ≤3 taps to complete after items added, 44 px targets, landscape/portrait, dark mode
-- **DoD:** Playwright flow open shift → sell (split tender) → refund → close shift passes; Z-report figures match GL cash/clearing postings.
-
-## M6 — POS offline mode & sync (POS-25..30, NFR-R)
-
-- [ ] PWA manifest + service worker (app shell & assets cached)
-- [ ] Dexie schema: catalogue, prices, taxes, modifiers, tables, staff PIN hashes, customers (limited), open orders, outbox, settings
-- [ ] Data bootstrap & incremental delta sync (`updated_since`) for reference data
-- [ ] Offline sale/payment/receipt/drawer; offline receipt numbering continues sequence
-- [ ] Outbox with ordered replay, idempotency keys, exponential retry; `POST /api/sync` batch endpoint with per-item results
-- [ ] Conflict policy: server accepts sale as transacted; mismatches → `sync_exception` + notification + review screen
-- [ ] Offline restrictions: credit sales & store credit blocked by default (BR-10), configurable cap
-- [ ] Online/offline banner with unsynced count; "last synced" indicator
-- [ ] Test: 72 h simulated offline, 1,000 sales, zero lost/duplicated after sync (automated)
-- **DoD:** offline test passes; killing the browser mid-sync and reopening causes no duplicates.
-
-## M7 — Suppliers, purchasing & payables (PUR-01..06, FIN AP)
-
-- [ ] Schema: `supplier`, `supplier_contact`, `supplier_item` (price list, lead time), `purchase_order`, `po_line`, `goods_receipt`, `grn_line`, `supplier_invoice`, `supplier_invoice_line`, `supplier_return`, `supplier_payment`
-- [ ] PO creation (manual / from reorder suggestions), approval by value, PDF + email to supplier (M2)
-- [ ] GRN: full/partial receipt, over-receipt tolerance approval, batch/expiry, delivery note photo → stock + cost + GRNI posting
-- [ ] Supplier invoice entry with 3-way match (PO/GRN/invoice) and variance flags → AP posting
-- [ ] Supplier returns → debit note → stock & GL
-- [ ] Supplier payments (full/partial, method, reference) → GL; AP ageing
-- **DoD:** PO → GRN → invoice → payment cycle posts correct, balanced journals; AP ageing matches supplier balances.
-
-## M8 — Finance completion (FIN-09..22, BR-13)
-
-- [ ] Payment clearing accounts per method; daily sales reconciliation screen (sales vs tenders vs deposits)
-- [ ] Cash deposits to bank; bank accounts; bank statement import (CSV/OFX) with auto-match suggestions; reconciliation UI; unreconciled card/transfer list
-- [ ] Accounts receivable: customer credit accounts, limits, invoices, receipts, statements (PDF + monthly email), ageing, write-offs
-- [ ] Expenses: category, outlet, tax, receipt photo, payment method, approval threshold
-- [ ] Recurring journals (worker job)
-- [ ] Tax: output/input/net tax report by period; tax invoice format
-- [ ] Financial statements: Trial Balance, P&L, Balance Sheet, Cash Flow, GL detail — by outlet & consolidated, period comparison
-- [ ] Period close workflow: checklist (unsynced devices, open shifts, unreconciled items) → lock; authorised re-open (audited)
-- [ ] Journal export CSV for external accounting
-- **DoD:** seeded month closes; Trial Balance balances; financial integrity acceptance test (SRS §15.1) passes.
-
-## M9 — Reporting & dashboard (RPT-01..15)
-
-- [ ] `reporting` schema with SQL views; read-replica-ready connection setting
-- [ ] Report framework: parameter panel (date range, outlet, register, cashier), paging, drill-down, saved views
-- [ ] Export: PDF (Gotenberg HTML templates), XLSX (ExcelJS), CSV
-- [ ] Dashboard: today vs same day last week, orders, AOV, top items, payment mix, low stock, cash position (Realtime)
-- [ ] Sales reports: by period/outlet/register/cashier/order type/category/item/modifier/hour/payment method; discounts, voids, refunds
-- [ ] Inventory reports: stock on hand & value, movement ledger, theoretical vs actual usage variance, slow/dead stock, expiry, reorder
-- [ ] Purchasing reports: PO status, supplier performance, price variance
-- [ ] Staff reports: sales, voids/discounts per staff, shift summaries
-- [ ] Payment reconciliation report (RPT-09)
-- [ ] Scheduled reports (worker): daily sales summary, weekly stock valuation → email PDF/XLSX via M2
-- **DoD:** reports reconcile with transaction data and GL (automated cross-check tests); month report for one outlet renders < 5 s.
-
-## M10 — Hardening, docs & release
-
-- [ ] Security: OWASP ASVS L2 checklist, CSP/secure headers, rate limiting, dependency audit, secrets scan in CI
-- [ ] Performance: k6 load test (200 POS devices, 20k orders/day profile); POS item add < 200 ms; API p95 < 500 ms
-- [ ] Backups/PITR verified on Supabase; restore runbook
-- [ ] Error monitoring (Sentry or equivalent) and uptime checks
-- [ ] Accessibility pass (WCAG 2.1 AA on back office)
-- [ ] Full Playwright regression suite
-- [ ] Docker images (web, worker) + `docker-compose.prod.yml`; deployment guide
-- [ ] Docs: admin guide, cashier quick guide, accountant guide, API (OpenAPI), runbooks
-- [ ] Data migration tools tested with sample customer data (items, customers, suppliers, opening stock, opening balances)
-- [ ] UAT script per role; traceability matrix (requirement ID → code → test) generated into `docs/traceability.md`
-- **DoD:** all v1 **Must** requirements traced to passing tests; release tagged `v1.0.0`.
+- 2026-12-07 · Seed tax: one exclusive "VAT 18% (replace with the real registered rate)". W5 fixture → 8,900.00 + SC 890.00 + VAT 1,762.20 = **11,552.00**; W11 fixture → card 5,000.00 + cash 6,855.00 → change **303.00**.
+- 2026-12-07 · Tax base = subtotal − discounts + service charge, per tax per bill, half-up to the cent. Rs. 1 total rounding is a separate line posted to a Rounding account.
+- 2026-12-07 · Reuse the `milestone/M0` monorepo; replace Supabase per CLAUDE.md.
+- Printouts P1/P2 have no tax line: match their layout field for field and add a tax line when tax is configured (FR-CSH-11, FR-PRN-08). Sample figures in P2 and W12 differ from each other; only the layout is a fixture.
 
 ---
 
-## Decisions needed from the owner (keep updated)
+## M0 — Foundation
 
-- [ ] Business type at launch: restaurant/café, retail, or both
-- [ ] Single business or multi-tenant SaaS
-- [ ] Stock valuation: WAC (default) or FIFO
-- [ ] Current tax rates, inclusive vs exclusive pricing, and tax-invoice format
-- [ ] SMS provider and sender ID; email provider and sending domain (SPF/DKIM)
-- [ ] Payment methods to enable per outlet
-- [ ] Hosting target for Docker services (web, worker, gotenberg)
-- [ ] Printer models to certify
+- [x] Rewrite `CLAUDE.md` for Phase 1 (no Supabase, KDS in scope, URS IDs) and commit first
+- [x] Remove Supabase from code, env schema, middleware, CI and docs
+- [x] Packages: add `apps/realtime`, `packages/contracts`; move print agent into the workspace
+- [x] Env: `.env` + `.env.example`, `pnpm setup:env` generating strong secrets
+- [x] Docker: `db` (postgres:18.x pinned, healthcheck, 127.0.0.1 only in dev), `migrate`, `web`, `realtime`, `worker`, `caddy` (HTTPS, one origin incl. Socket.IO), `db-backup` (nightly, 30 days) + documented restore
+- [x] Multi-stage Dockerfiles (pnpm fetch/deploy, non-root, HEALTHCHECK, no dev deps)
+- [x] `docker-compose.override.yml` (dev) and `--profile test` disposable test DB
+- [x] Health endpoints (`/api/health`, realtime `/health`, worker heartbeat), pino structured logging with request IDs and secret redaction
+- [x] Lint/format/typecheck, Vitest, Playwright setup green; CI workflow updated
+- [ ] Chrome DevTools MCP check against `https://localhost` (blocked: owner runs `claude mcp add chrome-devtools -- npx -y chrome-devtools-mcp@latest`; Playwright covers console checks meanwhile)
+- [x] `docs/plans/M0.md`, `docs/CHANGELOG.md`, README updated
+- **DoD:** `pnpm setup:env && docker compose up -d --build` from a clean clone serves `https://localhost`; all checks green.
+
+## M1 — Data and core
+
+- [ ] `docs/plans/M1.md`: full schema design (prompt §5.1)
+- [ ] Drizzle schema + migrations for every Phase 1 table; UUIDv7, bigint money, audit columns, FKs, checks
+- [ ] RLS on `app.tenant_id`; app role without UPDATE/DELETE on `audit_log`
+- [ ] Seed (prompt §5.6): tenant, outlet, 3 areas / 22 tables, stations, printers, roles + limits (W18), one user per role with dev PINs, 60+ item Sri Lankan menu, add-ons, combos, 2 price lists, payment methods, quick cash, cash settings, KDS timers, placeholder taxes + service charge
+- [ ] `packages/core` at 100% coverage: totals engine, splits, change, shift maths, Z aggregation, posting rules, permission/limit checks
+- [ ] Tests: RLS tenant isolation, migration up from empty
+- **DoD:** as above.
+
+## M2 — Auth and devices (URS §3; W1, W6)
+
+- [ ] PIN login (argon2id + HMAC lookup), lockout after 5 tries per device (NFR-06)
+- [ ] DB sessions, httpOnly/Secure/SameSite=Strict cookies, CSRF, idle lock 2 min (FR-USR-02)
+- [ ] Device registration/pairing approved by manager PIN
+- [ ] Server-side role permissions with limits (FR-USR-04)
+- [ ] Inline manager approvals, single-use action-bound tokens (FR-USR-05, -06)
+- [ ] Clock in/out (FR-USR-07)
+- [ ] Audit log writer (FR-RPT-02, -03)
+- [ ] Tests incl. authorization matrix scaffold
+
+## M3 — Shifts and cash (URS §12, §17; W2, W12, P2)
+
+- [ ] Business day; open shift with float count by denomination (FR-CSH-01, -02)
+- [ ] Drops, payouts (category), pay-ins with slips; drawer limit warning (FR-CSH-03, -04, -05)
+- [ ] X report (FR-CSH-08), shift close with blind close, difference limit approval, handover (FR-CSH-06, -07, -09, -13)
+- [ ] Z report Z-0001…, blocked until all shifts/orders closed, irreversible; journal posted in the same transaction (FR-CSH-10..12, FR-INT-01..03)
+- [ ] Reports match P2 field for field
+
+## M4 — Floor plan and reservations (URS §4, §5; W3, W8 left, W4 right)
+
+- [ ] Areas as tabs, table shapes, status colours, phone list view (FR-TBL-01..05, -11)
+- [ ] Open (guests, waiter), transfer, merge, move items, release (FR-TBL-06..10), MOVED notes (FR-TBL-12)
+- [ ] Staff reservations: create/edit/move/cancel, day timeline, floor markers, Seat, no-show, change table (FR-RES-04, -05, -07, -09, -11)
+- [ ] Live updates < 2 s
+
+## M5 — Order screen (URS §6, §10; W5, W5b, W5c, W6)
+
+- [ ] Favourites, category rail, search, tiles, line editor (FR-ORD-01, -02, -17..-21)
+- [ ] Rounds, add-ons, combos, courses, hold and fire, seats, sold-out, remove vs void (FR-ORD-03..-12)
+- [ ] More menu, open items (FR-ORD-22, -23)
+- [ ] Manual discounts with limits, price lists (FR-PRM-01, -03, -10)
+- [ ] Customer attach; takeaway and delivery orders list with status flow (FR-ORD-13..-16)
+- [ ] Optimistic locking with "changed by X, reloaded"
+
+## M6 — Kitchen (URS §7; W9)
+
+- [ ] Station routing, one ticket/card per station (FR-KIT-01)
+- [ ] KDS tabs, cards, item totals, timers, ADD-ON/CANCEL cards, waiting courses (FR-KIT-02..-07)
+- [ ] Accept with estimate, reject line, unaccepted alert, auto-accept (FR-KIT-13..-15)
+- [ ] Sold-out from KDS, recall, prep times (FR-KIT-08, -09, -12); screen/printer modes (FR-KIT-10)
+- [ ] Waiter notifications
+
+## M7 — Printing (URS §13; P1, P2)
+
+- [ ] Print agent v3: server link, pairing, revocable token, backoff, ack (prompt §6)
+- [ ] Templates: pre-bill, bill, tax invoice, KOT/BOT with ADD-ON/CANCEL/MOVED/REPRINT, slips, X/shift/Z
+- [ ] Queue, printer status in header, print-once (FR-PRN-05, -06, -09)
+- [ ] Reprints with approval; drawer rules (FR-PRN-04, -07)
+- [ ] Windows service + systemd unit, install guide; fake printer + ESC/POS→PNG tests
+
+## M8 — Billing and payments (URS §9, §11; W10, W11)
+
+- [ ] Pre-bill, split by items/equally/seat (FR-BIL-01..-04)
+- [ ] Multi-method payments, quick cash, change, references, tips (FR-BIL-05..-08, -10, -11)
+- [ ] Tax invoice, bill numbers, e-bill via outbox (FR-BIL-12..-14)
+- [ ] Voids, refunds, reopen bill with approval and printed record (URS §11)
+
+## M9 — Offline (URS §16)
+
+- [ ] `docs/plans/M9.md` with sync conflict rules
+- [ ] PWA cache, Dexie store, outbox, `/api/sync`, number blocks, banner (FR-OFF-01..-07)
+- [ ] E2E with `web` and `db` containers stopped
+
+## M10 — Hardening
+
+- [ ] Security (prompt §9.4), performance (§9.3), accessibility, error handling (§9.5)
+- [ ] Backup/restore test, operations runbook
+
+## M11 — Final audit and deliverables
+
+- [ ] Full quality audit (prompt §9) until green; `docs/QA_REPORT.md`
+- [ ] `README.md`, `docs/INSTALL.md`, `docs/PHASE2_NOTES.md`
+- [ ] Push `phase-1-pos`, open the PR

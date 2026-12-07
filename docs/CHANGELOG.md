@@ -1,6 +1,40 @@
 # Changelog
 
-## M0: Foundation & developer setup (2026-11-16)
+## M0: Foundation, Phase 1 rework (2026-12-08)
+
+Supabase is replaced by a self-hosted Docker stack (see `docs/plans/M0.md` for the decisions).
+
+### Built
+
+- **`CLAUDE.md`** rewritten for Phase 1: local PostgreSQL 18, own session auth, `apps/realtime`, KDS in scope, URS requirement IDs, owner tax decisions, journal posting at the Z report.
+- **Docker Compose stack:** `db` (postgres:18.7-alpine, healthcheck, no published port in production), `migrate` (one-shot role bootstrap, migrations and seed), `web`, `realtime`, `worker`, `caddy` (HTTPS, one origin including `/socket.io`), `db-backup` (nightly pg_dump, 30 days) and a `test` profile database. Multi-stage Dockerfiles: non-root, read-only filesystem, HEALTHCHECKs, production dependencies only.
+- **`pnpm setup:env`** generates `.env` with 32-byte secrets (mode 0600). It never overwrites existing values, only adds missing keys.
+- **Database:** `pos_owner` and `pos_app` roles (no superuser, no BYPASSRLS; the app cannot create objects), database time zone Asia/Colombo, native `uuidv7()`, `app_tenant_id()` for RLS, default privileges, and a `pgboss` schema owned by the app role.
+- **`apps/realtime`:** Socket.IO fed by `LISTEN pos_events`. Rooms are per outlet, station and device, derived from the authenticated principal. Payloads are validated with Zod and malformed ones are dropped. Sockets reconnecting after short drops recover missed events. All sockets are refused until M2 adds session auth.
+- **`packages/contracts`:** realtime event schema, room routing, payload parser.
+- **`apps/web`:** Supabase and back-office shell removed. Added `/api/health` (liveness), `/api/health/ready` (database and realtime, 503 when degraded), a status page, request-id middleware and request-scoped pino loggers.
+- **`apps/worker`:** runs on the app role with a heartbeat-file healthcheck and exits on unhandled rejections so Docker restarts it.
+- **Security:** Vitest 4 and scoped overrides clear every high and critical `pnpm audit` finding. CI adds `pnpm audit`, gitleaks over the full history, and a job that builds the full Docker stack and checks health over HTTPS.
+
+### How to test
+
+```bash
+pnpm install && pnpm setup:env
+pnpm db:test:up
+pnpm lint && pnpm typecheck && pnpm test                      # 178 tests, core 100% coverage
+docker compose up -d --build --wait                           # all services healthy
+E2E_BASE_URL=https://localhost pnpm --filter web exec playwright test
+docker compose exec db-backup sh /usr/local/bin/backup-loop.sh --now && ls backups/
+```
+
+### Known gaps
+
+- No POS screens yet. The start page is a status page until W1 login (M2).
+- Realtime rejects every socket until M2 (sessions) and M7 (print-agent tokens).
+- The Chrome DevTools MCP server has to be added once by the owner (see `docs/plans/M0.md` §12). Until then, browser checks use Playwright.
+- Three moderate `pnpm audit` advisories are left for review in M10.
+
+## M0: Foundation & developer setup, superseded (2026-11-16)
 
 ### Built
 

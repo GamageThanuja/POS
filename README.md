@@ -1,84 +1,83 @@
-# POS Platform
+# Restaurant POS
 
-A multi-outlet web system for **Point of Sale**, **Inventory & Purchasing** and **Finance & Accounting**, plus Admin, Reporting and SMS/email notifications.
+A web-based restaurant point of sale for one outlet: live floor plan, orders, kitchen and bar display, billing with split bills, cash and shift control with X and Z reports, a local print agent for silent ESC/POS printing, and offline billing on cashier terminals. It runs entirely on one server or on-site mini PC with Docker. No cloud services are needed.
 
-- Specification: `docs/SRS_POS_Platform_v1.1.pdf` (requirement IDs such as `POS-12` and `FIN-03` are the source of truth)
-- Project rules: [`CLAUDE.md`](CLAUDE.md) · Work plan: [`TODO.md`](TODO.md) · History: [`docs/CHANGELOG.md`](docs/CHANGELOG.md)
+- Specification: [`docs/URS.md`](docs/URS.md). Requirement IDs such as `FR-ORD-05` are the source of truth.
+- Project rules: [`CLAUDE.md`](CLAUDE.md) · Build plan: [`docs/PROMPT_PHASE1.md`](docs/PROMPT_PHASE1.md) · Progress: [`TODO.md`](TODO.md) · History: [`docs/CHANGELOG.md`](docs/CHANGELOG.md)
 
-## Stack
+> Phase 1 is being built milestone by milestone. Up to M0, the stack runs and reports its health; the POS screens arrive from M2 onwards.
 
-pnpm workspaces + Turborepo · Next.js 15 (App Router) · Tailwind 4 + shadcn/ui · TanStack Query · React Hook Form + Zod · Drizzle ORM on Supabase Postgres · Supabase Auth/Storage/Realtime · pg-boss worker · Gotenberg (PDF) · ExcelJS · Vitest · Playwright.
+## Quick start
 
-```
-apps/web                Next.js back office (+ POS PWA from M5)
-apps/worker             pg-boss background worker
-packages/core           pure domain logic (money, ids, Result); 100% unit-tested
-packages/db             Drizzle schema, SQL migrations, migrate/seed/reset scripts
-packages/config         tsconfig bases, ESLint config, Zod env schema, logger
-packages/ui             shared shadcn/ui components
-packages/notifications  SMS/email adapters (M2)
-```
-
-## Prerequisites
-
-- Node.js ≥ 22.12 (`.nvmrc` pins 24)
-- pnpm 9: `corepack enable` (the version comes from `packageManager` in `package.json`)
-- Docker (for Gotenberg and the test database)
-- A Supabase project, or a local stack via the Supabase CLI
-
-## Setup
+Requires Docker (Desktop or Engine with Compose v2) and Node.js 22+ for the setup script.
 
 ```bash
 git clone https://github.com/GamageThanuja/POS.git && cd POS
+node scripts/setup-env.mjs          # or: pnpm setup:env — creates .env with fresh secrets
+docker compose up -d --build --wait
+open https://localhost              # status page; /api/health and /api/health/ready
+```
+
+`localhost` uses a certificate from Caddy's own CA, so the browser will warn until you trust it:
+
+```bash
+docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt ./caddy-local-root.crt
+# macOS: sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain caddy-local-root.crt
+```
+
+For production, set `SITE_ADDRESS=pos.your-domain.lk` in `.env` (Let's Encrypt is automatic) and start without the dev override: `docker compose -f docker-compose.yml up -d --build`.
+
+## Architecture
+
+```
+ Tablets / phones / cashier PCs / kitchen screens (browser, PWA)
+                │ HTTPS (one origin)
+              Caddy ── /socket.io/* ──► realtime (Socket.IO) ◄── LISTEN pos_events ──┐
+                │                                                                    │
+                └──────────────────────► web (Next.js: POS, KDS, API) ── SQL ──► PostgreSQL 18
+                                                                                     ▲
+                       worker (pg-boss: outbox, timers, retries) ────────────────────┤
+                       db-backup (nightly pg_dump, 30 days) ─────────────────────────┘
+ Cashier PC: print agent (127.0.0.1:7777) ──► USB / LAN / Bluetooth ESC/POS printers
+```
+
+| Path                     | What                                                        |
+| ------------------------ | ----------------------------------------------------------- |
+| `apps/web`               | Next.js 15 App Router: POS screens, KDS, API route handlers |
+| `apps/realtime`          | Socket.IO service fed by PostgreSQL `LISTEN/NOTIFY`         |
+| `apps/worker`            | pg-boss background jobs                                     |
+| `apps/print-agent`       | local ESC/POS print agent (v2.1; v3 in M7)                  |
+| `packages/core`          | pure domain logic (money, ids, totals…), 100% unit-tested   |
+| `packages/db`            | Drizzle schema, migrations, role bootstrap, seed            |
+| `packages/contracts`     | Zod schemas shared by web, realtime, worker and the agent   |
+| `packages/config`        | env schema, `.env` loader, pino logger, tsconfig/ESLint     |
+| `packages/ui`            | shared touch-first components                               |
+| `packages/notifications` | SMS/email adapters for the notification outbox              |
+
+## Development
+
+Node.js 22+, pnpm 9 (`corepack enable`), Docker.
+
+```bash
 pnpm install
-cp .env.example .env.local        # fill in the Supabase values; generate APP_ENCRYPTION_KEY with: openssl rand -base64 32
-pnpm check:env                    # validates .env.local and prints which keys are missing
-docker compose up -d              # Gotenberg on http://localhost:3001
-pnpm db:migrate                   # applies migrations via DIRECT_DATABASE_URL
-pnpm db:seed                      # demo data (populated from M1 onwards)
-pnpm dev                          # web on http://localhost:3000 + worker
+pnpm setup:env
+docker compose up -d --wait db      # PostgreSQL on 127.0.0.1:5432 (dev override)
+pnpm db:migrate && pnpm db:seed
+pnpm dev                            # web http://localhost:3000, realtime :4000, worker
 ```
 
-`.env.local` lives at the **repo root** and is shared by the web app, the worker and the db scripts. Never commit it.
+| Command                                      | What it does                                                                                         |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `pnpm lint` / `pnpm typecheck` / `pnpm test` | ESLint (0 warnings), `tsc --noEmit`, Vitest (unit + integration)                                     |
+| `pnpm db:test:up`                            | Disposable PostgreSQL 18 for integration tests on 127.0.0.1:54329                                    |
+| `pnpm test:e2e`                              | Playwright against `pnpm dev`; `E2E_BASE_URL=https://localhost pnpm test:e2e` tests the Docker stack |
+| `pnpm db:migrate` / `pnpm db:seed`           | Bootstrap roles, apply migrations, seed                                                              |
+| `pnpm db:reset -- --force`                   | Drop and re-create the app schemas (refuses in production)                                           |
+| `pnpm check:env`                             | Validate `.env`                                                                                      |
+| `pnpm format`                                | Prettier                                                                                             |
 
-### Supabase connection strings
+Integration tests (database, realtime) run when `TEST_DATABASE_URL` is set, which `.env` does. Start the test database first with `pnpm db:test:up`.
 
-- `DATABASE_URL`: the **transaction pooler** (port 6543), used by the app at runtime. The client sets `prepare: false` because the pooler requires it.
-- `DIRECT_DATABASE_URL`: the **session pooler / direct** connection (port 5432), used for migrations and pg-boss.
+## Backups
 
-### Local Supabase (optional)
-
-```bash
-pnpm dlx supabase init && pnpm dlx supabase start   # prints local URL and keys for .env.local
-```
-
-## Scripts
-
-| Command                                      | What it does                                            |
-| -------------------------------------------- | ------------------------------------------------------- |
-| `pnpm dev`                                   | Next.js dev server + worker (watch)                     |
-| `pnpm build`                                 | Production build of all apps                            |
-| `pnpm lint` / `pnpm typecheck` / `pnpm test` | ESLint (0 warnings), `tsc --noEmit`, Vitest             |
-| `pnpm test:e2e`                              | Playwright (starts the dev server automatically)        |
-| `pnpm format`                                | Prettier                                                |
-| `pnpm db:generate`                           | Generate a migration from schema changes (drizzle-kit)  |
-| `pnpm db:migrate`                            | Apply migrations                                        |
-| `pnpm db:seed`                               | Load demo data in one transaction                       |
-| `pnpm db:reset -- --force`                   | Drop app schemas and re-migrate (refuses in production) |
-| `pnpm check:env`                             | Validate environment variables                          |
-
-### Integration tests
-
-The database integration tests run only when `TEST_DATABASE_URL` is set. Point it at a **disposable** database:
-
-```bash
-docker compose --profile localdb up -d     # Postgres 16 on localhost:54329
-TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:54329/pos_test pnpm test
-```
-
-## Conventions
-
-- Money is `bigint` minor units + currency, and all arithmetic goes through `@pos/core/money`. Rounding modes are always explicit.
-- IDs are UUIDv7 (`@pos/core/id` in TypeScript, `uuid_generate_v7()` in SQL).
-- Commits follow Conventional Commits and reference requirement IDs, e.g. `feat(pos): split payments [POS-16]`.
-- Run `pnpm lint && pnpm typecheck && pnpm test` before every commit.
+The `db-backup` service writes `backups/pos-YYYYMMDD-HHMMSS.dump` every night at 02:00 (Asia/Colombo) and keeps 30 days. To take one now: `docker compose exec db-backup sh /usr/local/bin/backup-loop.sh --now`. To restore: `scripts/restore.sh backups/<file>.dump`. Copy the `backups` folder off the server regularly.
