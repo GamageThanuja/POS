@@ -1,0 +1,35 @@
+# One origin for the POS web app and its Socket.IO connection.
+# SITE_ADDRESS=localhost uses Caddy's internal CA; a public domain gets a
+# Let's Encrypt certificate automatically.
+{
+	admin 127.0.0.1:2019
+	servers {
+		trusted_proxies static private_ranges
+	}
+}
+
+{$SITE_ADDRESS} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=63072000; includeSubDomains"
+		-Server
+	}
+
+	# Realtime events (apps/realtime). WebSocket upgrades are proxied as-is.
+	@socket path /socket.io/*
+	handle @socket {
+		reverse_proxy realtime:4000
+	}
+
+	handle {
+		reverse_proxy web:3000 {
+			header_up X-Request-Id {http.request.uuid}
+		}
+	}
+
+	log {
+		output stdout
+		format json
+	}
+}
