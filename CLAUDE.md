@@ -1,55 +1,69 @@
-# CLAUDE.md — Project rules for the POS / Inventory / Finance web app
+# CLAUDE.md — Project rules for the Restaurant POS
 
 Claude CLI reads this file at the start of every session. These rules apply to all work in this repo.
 
 ## What this project is
 
-A multi-outlet **web** business system with three core modules: **POS**, **Inventory and Purchasing**, and **Finance and Accounting**, plus Admin, Reporting and Notifications (SMS and email).
-The full specification is in `docs/SRS_POS_Platform_v1.1.pdf`. Requirement IDs in that document (e.g. `POS-12`, `FIN-03`) are the source of truth. Reference them in code comments, tests and commit messages.
+A web-based **restaurant POS** for one outlet (several cashier terminals, waiter tablets and phones, kitchen and bar screens) covering dine-in, takeaway and delivery, the floor plan, kitchen display, billing, cash and shift control, printing through a local print agent and offline billing. It shares PostgreSQL with the future finance and inventory modules and posts balanced journals to them.
 
-**Version 1 scope:** web app only. These are NOT in v1: the customer QR portal (`CP-*`), the native mobile app, the kitchen display screen (`KDS-*`, kitchen _printer tickets_ are still in), loyalty points, gift cards, vouchers, delivery dispatch, payment gateways and integrated card terminals.
+- **Specification:** `docs/URS.md` (User Requirements Specification). Its requirement IDs (`FR-ORD-05`, `FR-CSH-10`, `NFR-06` …) are the source of truth. Reference them in code comments, tests and commit messages. The old SRS PDF (`SRS_POS_Platform_v1.1.pdf`, IDs like `POS-12`, `ADM-01`) is **superseded** for the POS.
+- **Screens:** `docs/wireframes/` (W1–W26). **Printed layouts:** `docs/printouts/` (P1 bill/KOT/BOT, P2 X/shift/Z).
+- **Build plan:** `docs/PROMPT_PHASE1.md`, progress in `TODO.md`.
+
+### Phase 1 scope
+
+In: everything in `docs/PROMPT_PHASE1.md` §1 — PIN login and devices, shifts and cash with X/shift/Z reports, floor plan, staff-side reservations, the order screen, add-ons/combos/courses, dine-in/takeaway/delivery, the kitchen display (KDS is **in scope**), billing and payments, manual discounts and price lists, voids/refunds/reopen, printing via print agent v3, offline cashier terminals, audit log, journal posting at the Z report.
+
+Out of Phase 1 (design the data model and APIs so Phase 2 plugs in without rewrites): the back office web area (W13–W26; Phase 1 configuration comes from seed data and `pnpm cli`), QR ordering, the online booking page, coupons, gift cards and loyalty (behind feature flags that are off), inventory recipe deduction (the void "made / not made" flag is stored now).
 
 ## Tech stack (do not change without asking)
 
-- **Monorepo:** pnpm workspaces + Turborepo
-  - `apps/web` – Next.js 15 (App Router, TypeScript strict), Tailwind CSS, shadcn/ui, TanStack Query, React Hook Form + Zod
-  - `apps/worker` – Node.js background worker (pg-boss) for notifications, scheduled reports and PDF jobs
-  - `packages/db` – Drizzle ORM schema, SQL migrations, seed scripts
-  - `packages/core` – pure domain logic (pricing engine, tax, stock valuation, posting rules, money). No I/O. 100% unit-tested.
-  - `packages/notifications` – SMS and email provider adapters + template rendering
-  - `packages/ui` – shared UI components
-- **Supabase:** Postgres database, Auth (for back-office users), Storage (logos, attachments, slips), Realtime (live POS and dashboard updates).
-- **Database access:** server-side only, through Drizzle over `DATABASE_URL`, using **transactions** for every business operation. Use the Supabase JS client only for Auth, Storage and Realtime.
-- **Row Level Security** is enabled on every table as defence in depth (tenant isolation). The service-role/secret key is never used in browser code.
-- **POS offline:** a PWA with a service worker, an IndexedDB (Dexie) local store, and an outbox that syncs to `/api/sync` with idempotency keys.
-- **PDF:** HTML templates rendered to PDF by Gotenberg (Docker). **XLSX:** ExcelJS.
-- **Tests:** Vitest (unit/integration) and Playwright (end-to-end).
-- **Deployment target:** Docker (web + worker + gotenberg) against Supabase cloud.
+- **Monorepo:** pnpm workspaces + Turborepo, Node.js 22 LTS, TypeScript `strict` everywhere.
+  - `apps/web` – Next.js 15 App Router: the POS, the KDS and the API route handlers. Tailwind CSS, shadcn/ui, TanStack Query, React Hook Form + Zod. `output: "standalone"`. PWA with Serwist.
+  - `apps/realtime` – Node Socket.IO service. Listens to PostgreSQL `LISTEN/NOTIFY` and pushes table, order, KDS, approval and print-job events to rooms per outlet, station and device. Print agents connect here too.
+  - `apps/worker` – pg-boss worker: notification outbox, scheduled jobs (unaccepted-order and no-show timers), journal posting retries.
+  - `apps/print-agent` – local ESC/POS print agent (v3: server link over WebSocket + local HTTP API on `127.0.0.1:7777`).
+  - `packages/db` – Drizzle ORM schema, SQL migrations, seed, menu import, `pnpm cli`.
+  - `packages/core` – pure domain logic, no I/O, 100% unit-test coverage: money, totals engine, splits, change, shift maths, Z aggregation, posting rules, permission/limit checks, ESC/POS document models.
+  - `packages/contracts` – Zod schemas and TS types shared by web, realtime, worker and print agent.
+  - `packages/ui` – shared touch-first components.
+  - `packages/config` – shared tsconfig/ESLint, env schema, pino logger.
+- **Database:** local **PostgreSQL 18** in Docker. No Supabase. Access is server-side only through Drizzle, with a **transaction** for every business operation.
+- **Auth:** the app's own sessions: PIN login on registered devices, argon2id PIN hashes plus an HMAC lookup key, httpOnly + Secure + SameSite=Strict DB-backed session cookies, CSRF protection on mutations.
+- **Realtime:** `apps/realtime` (Socket.IO). Clients reconcile from server state after reconnecting.
+- **File storage:** Docker volume mounted at `/data/uploads`.
+- **Row Level Security** on every business table as defence in depth: policies on `current_setting('app.tenant_id')`, set with `set_config(..., true)` inside each transaction.
+- **POS offline:** PWA, Dexie (IndexedDB) local store, outbox syncing to `/api/sync` with idempotency keys; per-terminal number blocks.
+- **Tests:** Vitest, Playwright (multi-context E2E), Chrome DevTools MCP, Lighthouse, autocannon/k6.
+- **Deployment:** Docker Compose on one Ubuntu server or on-site mini PC (`db`, `migrate`, `web`, `realtime`, `worker`, `caddy`, `db-backup`). No cloud dependency. Timezone `Asia/Colombo`, currency LKR.
 
 ## Non-negotiable domain rules
 
 1. **Money** is stored as integer minor units (`bigint` cents) plus a currency code. Never use floating point for money. All maths goes through `packages/core/money`.
 2. **Quantities** are `numeric(18,3)`.
-3. **IDs** are UUIDv7, so records can be created offline on the POS.
-4. Every business table has `tenant_id`, `created_at`, `created_by`, `updated_at`, `updated_by`. Master data is archived, never hard-deleted.
-5. **Double-entry accounting:** every journal must balance (debits = credits) or the transaction fails. Posted journals and stock movements are **immutable**. Corrections are made only by reversing entries.
-6. **Payments are recorded, not processed.** There is no gateway and no card capture. Card tenders store only the card type, the last 4 digits and the approval code. Never add fields for a full card number, expiry date or CVV.
-7. A sale, its stock movements and its journal entries are written in **one database transaction**. If any part fails, all of it rolls back.
-8. Every write endpoint that a POS can call must be **idempotent**, using an `Idempotency-Key` header or a client UUID.
-9. **Receipt numbers** are sequential per register (`<OUTLET>-<REG>-000123`) and are never reused, including numbers issued offline.
-10. **Tax rates** are data, not code. They are effective-dated, can be inclusive or exclusive, and are configured per tenant.
-11. **Audit log:** every create, update or delete, every approval, login, drawer opening and settings change is written to `audit_log` with before/after JSON.
-12. **Permissions** are checked on the server for every request (RBAC + outlet scope). Never trust the client.
-13. SMS and email are sent **only through the notification outbox** (`notification_outbox` table → worker). Never call a provider directly from a request handler.
+3. **IDs** are UUIDv7 (`uuidv7()` in PostgreSQL 18; generated on the client for offline records).
+4. Every business table has `tenant_id`, `created_at`, `created_by`, `updated_at`, `updated_by`. Master data is archived, never hard-deleted. Foreign keys and check constraints everywhere.
+5. **Double-entry accounting:** every journal balances (debits = credits) or the transaction fails (FR-INT-01). Posted journals are **immutable**; corrections are reversing entries.
+6. **Journals are posted per business day at the Z report** (FR-INT-02 default). The Z report, its journal and the day close are **one database transaction**. A per-bill posting mode exists behind a setting.
+7. **Payments are recorded, not processed.** No gateway, no card capture. Card payments store only the method, the last 4 digits and the approval/reference. Never add fields for a full card number, expiry date or CVV.
+8. Every write endpoint a POS can call is **idempotent** (`Idempotency-Key` header or client UUID). A double tap never creates duplicates.
+9. **Bill numbers** are sequential per register and never reused, including numbers issued offline from a terminal's reserved block; voided bills keep their number (FR-BIL-13, FR-OFF-03).
+10. **Tax rates** are data, not code: effective-dated, inclusive or exclusive, per tenant.
+11. **Bill totals order** (URS §9): subtotal → discounts → service charge → taxes → delivery charge → rounding. Owner-approved defaults: tax base = subtotal − discounts + service charge, computed per tax per bill, rounded half-up to the cent; total rounding to Rs. 1 is a separate rounding line posted to a Rounding account. Seed taxes are placeholders ("VAT 18% — replace with the real registered rate").
+12. **Audit log:** every sensitive action (login, void, refund, discount, price change, reprint, drawer open, drop, payout, shift open/close, Z report, settings change, approvals) is written to `audit_log` with user, approver, device, time and before/after JSON. The app role has no UPDATE/DELETE on it (FR-RPT-02, -03).
+13. **Permissions** are checked on the server for every request, by role and outlet. Manager approvals are single-use tokens bound to the exact action, recording approver and reason (FR-USR-05, -06). Never trust the client.
+14. SMS and email go **only through the notification outbox** (`notification_outbox` → worker). Never call a provider from a request handler.
+15. **Concurrency:** orders carry a `version` column; a stale write is rejected and the client reloads ("Table changed by Nimal, reloaded"). Never silently overwrite.
+16. All times in `Asia/Colombo`; the business day changes only at the Z report (NFR-09, FR-CSH-12).
 
 ## Working rules for Claude
 
-- Work milestone by milestone from `TODO.md`. Tick `[x]` items as they are completed. Do not start the next milestone until the current milestone's **Definition of Done** passes.
-- Before each milestone, write a short plan in `docs/plans/M<n>.md` (schema changes, endpoints, screens, tests). Then implement it.
+- Work milestone by milestone from `TODO.md`; tick `[x]` items as they are done. Don't start the next milestone until the current one's **Definition of Done** passes.
+- Before each milestone, write `docs/plans/M<n>.md` (schema, endpoints, screens, tests, decisions). Then implement it.
 - Run `pnpm lint && pnpm typecheck && pnpm test` before every commit. Never commit failing code.
-- Commit small, logical units using Conventional Commits, referencing requirement IDs, e.g. `feat(pos): split payments [POS-16]`.
-- Write tests first for anything in `packages/core` and for posting rules.
-- Don't leave stubs or TODO comments that hide missing behaviour. If something is out of scope, say so in the milestone summary.
-- **Secrets:** never print, log, commit or hard-code them. Read secrets only from `.env.local`. Keep `.env.example` up to date with placeholder values.
-- If the SRS is ambiguous or conflicts with these rules, stop and ask. Don't guess on accounting or tax behaviour.
-- At the end of each milestone, write a summary to `docs/CHANGELOG.md` covering what was built, how to test it, and any known gaps.
+- Small commits, Conventional Commits with requirement IDs, e.g. `feat(order): hold and fire courses [FR-ORD-08]`.
+- Write tests first for `packages/core` and posting rules.
+- No stubs, fake data paths or TODO comments that hide missing behaviour. Out-of-scope work is listed in the milestone summary.
+- **Secrets:** never print, log, commit or hard-code them. They live in `.env` (git-ignored), generated by `pnpm setup:env`. Keep `.env.example` current with placeholders.
+- If the URS is ambiguous or conflicts with these rules, stop and ask. Never guess on accounting or tax behaviour. Ask before changing the stack or the Phase 1 scope.
+- At the end of each milestone, add a section to `docs/CHANGELOG.md` (what was built, how to test, known gaps) and keep the "Next steps" note at the top of `TODO.md` current.
