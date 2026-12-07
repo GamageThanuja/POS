@@ -1,0 +1,67 @@
+{
+  "x": {
+    "type": "X",
+    "reportNo": "X-0187",
+    "businessDate": "05/12/2026",
+    "terminal": "Counter 1",
+    "cashier": "Thanuja",
+    "openedAt": "05/12/2026 08:00",
+    "closedAt": "05/12/2026 10:30",
+    "sales": { "bills": 23, "guests": 41, "gross": 86400, "discounts": 2400, "serviceCharge": 8400 },
+    "payments": [
+      { "method": "Cash", "count": 14, "amount": 51200 },
+      { "method": "Card", "count": 7, "amount": 33600 },
+      { "method": "LankaQR", "count": 2, "amount": 7600 }
+    ],
+    "cash": {
+      "opening": 5000,
+      "drops": 30000,
+      "payouts": 1500,
+      "payoutList": [{ "reason": "Vegetables (market)", "amount": 1500 }]
+    },
+    "voids": { "count": 1, "amount": 650 }
+  },
+  "z": {
+    "type": "Z",
+    "reportNo": "Z-0042",
+    "businessDate": "05/12/2026",
+    "terminal": "Counter 1",
+    "openedAt": "05/12/2026 08:00",
+    "closedAt": "05/12/2026 22:15",
+    "sales": { "bills": 96, "guests": 171, "gross": 351950, "discounts": 7950, "serviceCharge": 34400 },
+    "payments": [
+      { "method": "Cash", "count": 58, "amount": 201400 },
+      { "method": "Card", "count": 31, "amount": 146800 },
+      { "method": "LankaQR", "count": 7, "amount": 30200 }
+    ],
+    "cash": {
+      "opening": 5000,
+      "payIns": 2000,
+      "drops": 150000,
+      "payouts": 3700,
+      "payoutList": [
+        { "reason": "Vegetables (market)", "amount": 1500 },
+        { "reason": "Gas cylinder", "amount": 2200 }
+      ],
+      "counted": 54500,
+      "denominations": [
+        { "value": 5000, "qty": 8 },
+        { "value": 1000, "qty": 10 },
+        { "value": 500, "qty": 6 },
+        { "value": 100, "qty": 12 },
+        { "value": 50, "qty": 4 },
+        { "value": 20, "qty": 5 }
+      ]
+    },
+    "categories": [
+      { "name": "Food", "qty": 214, "amount": 248600 },
+      { "name": "Beverages", "qty": 133, "amount": 58200 },
+      { "name": "Bar", "qty": 61, "amount": 45150 }
+    ],
+    "shifts": [
+      { "no": 1, "cashier": "Thanuja", "from": "08:00", "to": "14:00", "total": 142300, "difference": -200 },
+      { "no": 2, "cashier": "Nimal", "from": "14:00", "to": "22:15", "total": 236100, "difference": 0 }
+    ],
+    "voids": { "count": 3, "amount": 2150 }
+  }
+}

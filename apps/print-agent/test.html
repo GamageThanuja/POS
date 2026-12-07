@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>POS Print Agent</title>
+<style>
+  :root { --bg: #fff; --fg: #1d1d1f; --muted: #6e6e73; --line: #e3e3e6; --card: #f6f6f8; --ok: #1a7f37; --warn: #b35900; --bad: #c62828; --accent: #2457d6; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #161618; --fg: #f2f2f4; --muted: #a0a0a8; --line: #2e2e33; --card: #1f1f23; --ok: #4cc26b; --warn: #f0a050; --bad: #ff6b6b; --accent: #7aa2ff; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.45 system-ui, -apple-system, Segoe UI, sans-serif; }
+  main { max-width: 860px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  h2 { font-size: 15px; margin: 28px 0 10px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+  .sub { color: var(--muted); margin: 0 0 16px; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  button, select { font: inherit; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--fg); cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.small { padding: 3px 8px; font-size: 13px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+  .card b { display: block; }
+  .ok { color: var(--ok); } .warn { color: var(--warn); } .bad { color: var(--bad); } .muted { color: var(--muted); }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { text-align: left; padding: 7px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; }
+  .scroll { overflow-x: auto; }
+  pre { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 10px; white-space: pre-wrap; font-size: 13px; min-height: 2.5em; }
+</style>
+</head>
+<body>
+<main>
+  <h1>POS Print Agent</h1>
+  <p class="sub" id="state">Checking…</p>
+
+  <h2>Printers</h2>
+  <div class="grid" id="printers"></div>
+
+  <h2>Try it</h2>
+  <div class="row">
+    <label>Printer <select id="printer"></select></label>
+    <button onclick="go('/test', { printer: sel.value })">Test page</button>
+    <button onclick="go('/drawer', { printer: sel.value })">Open drawer</button>
+  </div>
+  <div class="row" style="margin-top:8px">
+    <button class="primary" onclick="go('/order', { order: sampleOrder })">Sample order (KOT + BOT)</button>
+    <button class="primary" onclick="go('/print', { bill: sampleBill })">Sample bill</button>
+    <button onclick="go('/reprint', { billNo: sampleBill.billNo })">Reprint bill A-1024</button>
+    <button onclick="go('/reprint', { orderNo: sampleOrder.orderNo })">Reprint order 1024</button>
+  </div>
+  <div class="row" style="margin-top:8px">
+    <button onclick="report('x')">Sample X report</button>
+    <button onclick="report('shift')">Sample shift close</button>
+    <button onclick="report('z')">Sample Z report</button>
+  </div>
+  <pre id="out"></pre>
+
+  <h2>Recent print jobs</h2>
+  <div class="scroll">
+    <table>
+      <thead><tr><th>Time</th><th>Ticket</th><th>Printer</th><th>Status</th><th></th></tr></thead>
+      <tbody id="jobs"></tbody>
+    </table>
+  </div>
+</main>
+<script>
+const sampleOrder = {
+  orderNo: 1024, table: '5', waiter: 'Nimal',
+  items: [
+    { name: 'Chicken Fried Rice', qty: 2, station: 'kitchen', note: 'Less spicy' },
+    { name: 'Devilled Prawns', qty: 1, station: 'kitchen' },
+    { name: 'Lime Juice', qty: 3, station: 'bar', note: 'No ice' },
+    { name: 'Lion Lager 625ml', qty: 2, station: 'bar' }
+  ],
+  note: 'Birthday table - serve together'
+};
+const sampleBill = {
+  billNo: 'A-1024', table: '5', cashier: 'Kamal',
+  items: [
+    { name: 'Chicken Fried Rice', qty: 2, price: 1250 },
+    { name: 'Devilled Prawns', qty: 1, price: 2400 },
+    { name: 'Lime Juice', qty: 3, price: 350 },
+    { name: 'Lion Lager 625ml', qty: 2, price: 900 }
+  ],
+  serviceCharge: 775, paid: 12000, paymentMethod: 'Cash'
+};
+const sel = document.getElementById('printer');
+const out = document.getElementById('out');
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const time = t => t ? new Date(t).toLocaleTimeString() : '';
+
+async function post(path, body) {
+  const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+  return r.json();
+}
+async function go(path, body) {
+  out.textContent = 'Sending…';
+  const t = performance.now();
+  try {
+    const j = await post(path, body);
+    const head = j.ok ? 'PRINTED' : (j.status || 'ERROR').toUpperCase();
+    out.textContent = `${head} in ${Math.round(performance.now() - t)} ms\n` + (j.message || j.error || '') + '\n\n' + JSON.stringify(j.jobs || j, null, 2);
+  } catch (e) {
+    out.textContent = 'Error: ' + e.message;
+  }
+  refresh();
+}
+async function report(kind) {
+  const samples = await (await fetch('/sample-reports.json')).json();
+  // "shift close" = the X sample, closed and counted
+  const rep = kind === 'shift'
+    ? { ...samples.x, type: 'SHIFT', reportNo: 'S-0311', closedAt: undefined, cash: { ...samples.x.cash, counted: 24700 } }
+    : samples[kind];
+  go('/report', { report: rep });
+}
+async function jobAction(id, action) {
+  await post(`/jobs/${encodeURIComponent(id)}/${action}`);
+  refresh();
+}
+async function refresh() {
+  try {
+    const h = await (await fetch('/health')).json();
+    document.getElementById('state').textContent = `Agent ${h.version} running · bill printer: ${h.billPrinter || '-'} · stations: ${h.stations.join(', ') || '-'}`;
+    const names = Object.keys(h.printers);
+    if (sel.options.length !== names.length) { sel.innerHTML = ''; names.forEach(n => sel.add(new Option(n, n))); }
+    document.getElementById('printers').innerHTML = names.map(n => {
+      const p = h.printers[n];
+      const down = p.lastError && (!p.lastOkAt || p.lastErrorAt > p.lastOkAt);
+      const st = down ? `<span class="bad">Problem</span>` : p.lastOkAt ? `<span class="ok">OK</span>` : `<span class="muted">Not used yet</span>`;
+      return `<div class="card"><b>${esc(n)}</b><span class="muted">${esc(p.type)}</span><br>${st}${p.waiting ? ` · <span class="warn">${p.waiting} waiting</span>` : ''}${down ? `<br><small class="bad">${esc(p.lastError)}</small>` : ''}</div>`;
+    }).join('');
+    const { jobs } = await (await fetch('/jobs?limit=30')).json();
+    document.getElementById('jobs').innerHTML = jobs.map(j => {
+      const cls = { printed: 'ok', queued: 'warn', printing: 'warn', failed: 'bad', cancelled: 'muted' }[j.status];
+      const actions = (j.status === 'queued' || j.status === 'printing')
+        ? `<button class="small" onclick="jobAction('${esc(j.id)}','retry')">Retry now</button> <button class="small" onclick="jobAction('${esc(j.id)}','cancel')">Cancel</button>`
+        : (j.status === 'failed' || j.status === 'cancelled') ? `<button class="small" onclick="jobAction('${esc(j.id)}','retry')">Retry</button>` : '';
+      return `<tr><td>${time(j.createdAt)}</td><td>${esc(j.ref)}${j.reprintOf ? ' <span class="muted">(reprint)</span>' : ''}</td><td>${esc(j.printer)}</td>
+        <td class="${cls}">${esc(j.status)}${j.attempts > 1 ? ` <span class="muted">(${j.attempts} tries)</span>` : ''}${j.error && j.status !== 'printed' ? `<br><small>${esc(j.error)}</small>` : ''}</td><td>${actions}</td></tr>`;
+    }).join('') || '<tr><td colspan="5" class="muted">No jobs yet</td></tr>';
+  } catch {
+    document.getElementById('state').textContent = 'Agent not reachable';
+  }
+}
+refresh();
+setInterval(refresh, 3000);
+</script>
+</body>
+</html>

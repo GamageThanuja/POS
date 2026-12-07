@@ -1,0 +1,57 @@
+{
+  "port": 7777,
+  "allowedOrigins": [
+    "http://localhost:5173",
+    "https://pos.yourdomain.com"
+  ],
+
+  "billPrinter": "receipt",
+
+  "stations": {
+    "kitchen": { "printer": "kitchen", "title": "KOT" },
+    "bar":     { "printer": "bar",     "title": "BOT" }
+  },
+  "defaultStation": "kitchen",
+
+  "queue": {
+    "retryEverySeconds": 5,
+    "giveUpAfterMinutes": 120,
+    "waitForPrintSeconds": 4,
+    "keepHistory": 500
+  },
+
+  "shop": {
+    "name": "My Restaurant",
+    "lines": ["No. 12, Galle Road, Colombo 03", "Tel: 011 234 5678"],
+    "currency": "Rs.",
+    "footer": ["Thank you, come again!"],
+    "logo": { "file": "logo.png", "width": 384, "threshold": 160, "dither": false },
+    "qr": null,
+    "qrText": null,
+    "qrSize": 6
+  },
+
+  "printers": {
+    "receipt": {
+      "type": "shared",
+      "path": "\\\\localhost\\POS80",
+      "width": 48,
+      "cutMode": "partial",
+      "cashDrawer": "cash",
+      "drawerPin": 2
+    },
+    "kitchen": {
+      "type": "network",
+      "host": "192.168.1.50",
+      "port": 9100,
+      "width": 48,
+      "cutMode": "partial"
+    },
+    "bar": {
+      "type": "bluetooth",
+      "port": "COM5",
+      "width": 48,
+      "cutMode": "partial"
+    }
+  }
+}

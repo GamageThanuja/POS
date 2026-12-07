@@ -1,0 +1,13 @@
+{
+  "name": "pos-print-agent",
+  "version": "2.1.0",
+  "description": "Local print agent for a web POS: silent ESC/POS printing of bills, KOT/BOT, cash drawer, logo, QR, persistent queue and reprints and X/Z shift reports on USB, network and Bluetooth thermal printers",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "MIT"
+}
