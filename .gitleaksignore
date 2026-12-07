@@ -1,0 +1,3 @@
+# Known non-secrets only. Each entry needs a reason.
+# Old M0 CI placeholder APP_ENCRYPTION_KEY: base64 of "ci-only-not-a-real-key-32-bytes!" (removed in 7c4376e/d0d1b4f).
+fcff4665f8701f00a4a48c63a22e695fcaa74001:.github/workflows/ci.yml:generic-api-key:21
