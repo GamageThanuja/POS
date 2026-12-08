@@ -31,6 +31,7 @@ const config = [
       "src/app/**/page.tsx",
       "src/app/**/actions.ts",
       "src/lib/server/**/*.ts",
+      "test/**/*.ts",
     ],
     rules: { "no-restricted-imports": "off" },
   },

@@ -5,7 +5,8 @@ import type { NextConfig } from "next";
 
 // One .env at the monorepo root serves web, realtime, worker and db tooling.
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-loadEnvConfig(root, process.env.NODE_ENV !== "production");
+// forceReload: Next has already loaded (and cached) apps/web, which has no .env of its own.
+loadEnvConfig(root, process.env.NODE_ENV !== "production", undefined, true);
 
 const securityHeaders = [
   { key: "X-Frame-Options", value: "DENY" },
@@ -21,7 +22,7 @@ const nextConfig: NextConfig = {
   output: "standalone",
   outputFileTracingRoot: root,
   transpilePackages: ["@pos/core", "@pos/ui", "@pos/config", "@pos/db", "@pos/contracts"],
-  serverExternalPackages: ["pino", "postgres"],
+  serverExternalPackages: ["pino", "postgres", "@node-rs/argon2"],
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },

@@ -1,0 +1,91 @@
+import { approvalGrantSchema, approvalRequestSchema } from "@pos/contracts/auth";
+import { canApprove, checkPermission } from "@pos/core/auth";
+import { randomToken, sha256 } from "@pos/security/tokens";
+import { sql } from "drizzle-orm";
+import { writeAudit } from "@/lib/server/audit";
+import { approvalHash } from "@/lib/server/auth/approvals";
+import { isPermission, loadMatrix, toCheckContext } from "@/lib/server/auth/permissions";
+import { checkPin } from "@/lib/server/auth/pin";
+import { auditActor, requireSession } from "@/lib/server/auth/session";
+import { badRequest, HttpError, json, readJson, route } from "@/lib/server/http";
+import { getAuthSettings } from "@/lib/server/settings";
+import { inTenant } from "@/lib/server/tenant";
+
+export const dynamic = "force-dynamic";
+
+/**
+ * W6 manager approval (FR-USR-05, -06): a manager enters their PIN on the
+ * requesting device. The grant is a single-use token bound to the exact action.
+ */
+export const POST = route("approvals.create", async (req) => {
+  const s = await requireSession(req);
+  const body = await readJson(req, approvalRequestSchema);
+  const permission = body.permission;
+  if (!isPermission(permission)) throw badRequest("Unknown permission");
+  const binding = {
+    permission,
+    subjectType: body.subjectType,
+    subjectId: body.subjectId,
+    context: body.context,
+    payload: body.payload,
+  };
+  const ctx = toCheckContext(body.context);
+
+  const needed = await inTenant(s.tenantId, async (tx) =>
+    checkPermission(await loadMatrix(tx), s.user.role, permission, ctx),
+  );
+  if (needed === "allow") throw new HttpError(409, "conflict", "No approval is needed for this.");
+  if (needed === "deny")
+    throw new HttpError(403, "forbidden", "Your role can't do this, even with approval.");
+
+  const approver = await checkPin(
+    { id: s.device.id, tenantId: s.tenantId, outletId: s.outletId },
+    body.pin,
+    "approval",
+    { requestId: s.requestId, actingUserId: s.user.id },
+  );
+  const token = randomToken();
+  const grant = await inTenant(s.tenantId, async (tx) => {
+    const reason = { code: body.reasonCode, note: body.reasonNote ?? null };
+    if (
+      approver.id === s.user.id ||
+      !canApprove(await loadMatrix(tx), approver.role, permission, ctx)
+    ) {
+      await writeAudit(tx, auditActor(s), {
+        action: "approval.refused",
+        entityType: body.subjectType,
+        entityId: body.subjectId,
+        approverId: approver.id,
+        after: { permission, context: body.context, reason, why: "approver_not_allowed" },
+      });
+      return null;
+    }
+    const settings = await getAuthSettings(tx, s.outletId);
+    const [row] = await tx.execute<{ id: string; expires_at: Date | string }>(sql`
+      insert into approvals (tenant_id, outlet_id, permission, subject_type, subject_id, payload_hash,
+                             requested_by, approved_by, device_id, reason_code, reason_note, token_hash,
+                             status, expires_at, created_by, updated_by)
+      values (${s.tenantId}, ${s.outletId}, ${permission}, ${body.subjectType}, ${body.subjectId},
+              ${approvalHash(binding)}, ${s.user.id}, ${approver.id}, ${s.device.id}, ${reason.code},
+              ${reason.note}, ${sha256(token)}, 'approved',
+              now() + make_interval(secs => ${settings.approvalTtlSeconds}), ${s.user.id}, ${approver.id})
+      returning id, expires_at`);
+    await writeAudit(tx, auditActor(s), {
+      action: "approval.granted",
+      entityType: body.subjectType,
+      entityId: body.subjectId,
+      approverId: approver.id,
+      after: { approvalId: row!.id, permission, context: body.context, reason },
+    });
+    return { expiresAt: new Date(row!.expires_at).toISOString() };
+  });
+  if (!grant) throw new HttpError(403, "forbidden", `${approver.name} can't approve this.`);
+  return json(
+    approvalGrantSchema.parse({
+      approvalToken: token,
+      approver: { id: approver.id, name: approver.name },
+      expiresAt: grant.expiresAt,
+    }),
+    { status: 201 },
+  );
+});
