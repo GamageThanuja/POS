@@ -101,7 +101,7 @@ describe.skipIf(!adminUrl)("Phase 1 schema (integration)", () => {
       expect(rows.some((r) => /^\d{4,6}$/.test(r.h))).toBe(false);
     });
 
-    it("seeded tax and service charge reproduce the W5 fixture: 11,552.00", async () => {
+    it("seeded tax, service charge and no rounding give the W5 fixture to the cent: 11,552.20", async () => {
       const [sc, rounding, vat] = await asTenant(SEED_TENANT_ID, async (tx) => [
         (
           await tx<{ value: unknown }[]>`select value from settings where key = 'service_charge'`
@@ -123,7 +123,9 @@ describe.skipIf(!adminUrl)("Phase 1 schema (integration)", () => {
           roundingIncrementMinor: BigInt(parseSetting("rounding", rounding).incrementMinor),
         },
       });
-      expect(r.totalMinor).toBe(1_155_200n);
+      // Owner 2026-12-09: no total rounding, so W5's 11,552.20 is charged as is.
+      expect(r.roundingMinor).toBe(0n);
+      expect(r.totalMinor).toBe(1_155_220n);
     });
   });
 

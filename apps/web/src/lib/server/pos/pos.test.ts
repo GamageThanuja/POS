@@ -172,7 +172,7 @@ describe.skipIf(!enabled)("POS1 orders and payment (integration)", () => {
     ).toBe("orders_delivery_customer_check");
   });
 
-  it("dine-in: service charge, Rs. 1 rounding line, rounds, kitchen tickets per station, table freed after payment", async () => {
+  it("dine-in: service charge, no rounding (owner 2026-12-09), rounds, kitchen tickets per station, table freed after payment", async () => {
     const table = await freeTable(waiter);
     const r = await create(waiter, {
       type: "dine_in",
@@ -192,13 +192,13 @@ describe.skipIf(!enabled)("POS1 orders and payment (integration)", () => {
     });
     expect(added.status).toBe(200);
     expect(added.json.lines.map((l: { roundNumber: number }) => l.roundNumber)).toEqual([1, 1, 2]);
-    // 1,900 + 300 + 650 = 2,850; SC 10% = 285; VAT 18% × 3,135 = 564.30; 3,699.30 → 3,699.00.
+    // 1,900 + 300 + 650 = 2,850; SC 10% = 285; VAT 18% × 3,135 = 564.30; total 3,699.30 to the cent.
     expect(added.json.totals).toMatchObject({
       subtotalMinor: "285000",
       serviceChargeMinor: "28500",
       exclusiveTaxMinor: "56430",
-      roundingMinor: "-30",
-      totalMinor: "369900",
+      roundingMinor: "0",
+      totalMinor: "369930",
     });
 
     const tickets = await q<{ station: string; kind: string; n: number }>(sql`
@@ -228,11 +228,11 @@ describe.skipIf(!enabled)("POS1 orders and payment (integration)", () => {
       ],
     });
     expect(p.status, JSON.stringify(p.json)).toBe(201);
-    expect(p.json.changeMinor).toBe("30100");
-    expect(p.json.totals.roundingMinor).toBe("-30");
+    expect(p.json.changeMinor).toBe("30070");
+    expect(p.json.totals.roundingMinor).toBe("0");
     expect(p.json.payments).toEqual([
       expect.objectContaining({ method: "Card", amountMinor: "200000", cardLast4: "4242" }),
-      expect.objectContaining({ method: "Cash", amountMinor: "169900", changeMinor: "30100" }),
+      expect.objectContaining({ method: "Cash", amountMinor: "169930", changeMinor: "30070" }),
     ]);
     const [free] = await q<{ status: string; current_order_id: string | null }>(
       sql`select status, current_order_id from dining_tables where id = ${table.id}`,

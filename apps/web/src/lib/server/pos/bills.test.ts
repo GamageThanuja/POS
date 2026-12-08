@@ -200,7 +200,7 @@ describe.skipIf(!enabled)("POS2 pre-bill and split bills (integration)", () => {
     expect(r.status).toBe(400);
   });
 
-  it("FR-BIL-03: split equally by 3; the last share absorbs the rounding; undo while nothing is paid", async () => {
+  it("FR-BIL-03: split equally by 3; the last share absorbs the odd cents; undo while nothing is paid", async () => {
     const o = await takeaway([line("MN01"), line("DS01", "2")]); // 3,776.00
     const s = await cashier.call(splitRoute, "", {
       params: { id: o.id },
@@ -208,7 +208,7 @@ describe.skipIf(!enabled)("POS2 pre-bill and split bills (integration)", () => {
     });
     expect(s.status, JSON.stringify(s.json)).toBe(200);
     const parts = (s.json as OrderView).splits.map((p) => p.totalMinor);
-    expect(parts).toEqual(["125800", "125800", "126000"]);
+    expect(parts).toEqual(["125866", "125866", "125868"]);
     const [check] = await q<{ ok: boolean }>(sql`
       select bool_and(b.net_minor = (select sum(net_minor) from bill_lines where bill_id = b.id)) as ok
       from bills b where b.order_id = ${o.id} and b.split_part is not null`);

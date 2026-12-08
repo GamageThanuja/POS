@@ -922,6 +922,7 @@ export async function loadOrder(
       discountMinor: (
         (byLine.get(l.id)?.lineDiscountMinor ?? 0n) + (byLine.get(l.id)?.billDiscountMinor ?? 0n)
       ).toString(),
+      lineDiscountMinor: (byLine.get(l.id)?.lineDiscountMinor ?? 0n).toString(),
       seat: l.seat,
       courseName: l.course_name,
     })),

@@ -168,14 +168,27 @@ test("combo, open item and a bill discount within the cashier's limit (FR-ORD-05
   await expect(order(page).getByText("Round 1 · sent")).toBeVisible();
   await expect(order(page).getByText("· Coca-Cola 330ml")).toBeVisible();
 
+  // A line discount strikes the line's price and shows the price after it.
+  await order(page)
+    .getByRole("button", { name: /^1 × Corkage/ })
+    .click();
+  await order(page).getByRole("button", { name: "Discount", exact: true }).click();
+  await page.getByRole("button", { name: "10%" }).click();
+  await page.getByRole("button", { name: "Regular customer" }).click();
+  await page.getByRole("button", { name: "Apply discount" }).click();
+  await expect(page.getByText("Discount 10% applied")).toBeVisible();
+  await expect(order(page).getByLabel("was 500.00")).toBeVisible();
+  await expect(order(page).getByText("450.00", { exact: true })).toBeVisible();
+
   await page.getByRole("button", { name: "More" }).click();
   await page.getByRole("button", { name: /^Bill discount/ }).click();
   await page.getByRole("button", { name: "10%" }).click();
   await page.getByRole("button", { name: "Regular customer" }).click();
   await page.getByRole("button", { name: "Apply discount" }).click();
-  await expect(page.getByText("Discount 10% applied")).toBeVisible();
-  // 2,100 + 500 = 2,600; −260 = 2,340; VAT 18% = 421.20; 2,761.20 → 2,761.00.
-  await expect(page.getByTestId("total")).toHaveText("Rs. 2,761.00");
+  await expect(page.getByText("Discount 10% applied").last()).toBeVisible();
+  // 2,100 + 500 − 50 = 2,550; −255 = 2,295; VAT 18% = 413.10; no rounding (owner 2026-12-09).
+  await expect(page.getByTestId("total")).toHaveText("Rs. 2,708.10");
+  await expect(order(page).getByText("Rounding")).toHaveCount(0);
 
   await page.getByRole("button", { name: "Pay", exact: true }).click();
   await page.getByRole("button", { name: "Exact" }).click();

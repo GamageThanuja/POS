@@ -850,42 +850,46 @@ export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
                             )}
                             {voided && <span className="block text-xs no-underline">VOID</span>}
                           </button>
-                          <div className="flex items-center gap-1">
-                            <span className={voided ? "text-muted-foreground line-through" : ""}>
-                              {rs(l.grossMinor)}
-                            </span>
+                          <LinePrice
+                            grossMinor={BigInt(l.grossMinor)}
+                            discountMinor={voided ? 0n : BigInt(l.lineDiscountMinor)}
+                            voided={voided}
+                          />
+                        </div>
+                        {/* Actions sit in the bottom-right corner (owner 2026-12-09). */}
+                        {(on || !voided) && (
+                          <div className="mt-1 flex items-end gap-2">
+                            {on && (
+                              <div className="grid flex-1 grid-cols-2 gap-2">
+                                <Button
+                                  variant="outline"
+                                  className="h-10 border-2"
+                                  onClick={() => setModal({ kind: "discount", lineId: l.id })}
+                                >
+                                  {l.discount ? "Change discount" : "Discount"}
+                                </Button>
+                                <Button
+                                  variant="outline"
+                                  className="h-10 border-2"
+                                  onClick={() => setModal({ kind: "price", lineId: l.id })}
+                                >
+                                  Price
+                                </Button>
+                              </div>
+                            )}
                             {!voided && (
                               <button
                                 type="button"
                                 aria-label={`Void ${l.name}`}
-                                className="text-destructive inline-flex size-11 items-center justify-center rounded-md hover:bg-red-50 dark:hover:bg-red-950"
+                                title="Void"
+                                className="text-destructive hover:border-destructive ml-auto inline-flex size-10 items-center justify-center rounded-md border-2"
                                 onClick={() =>
                                   setModal({ kind: "void-line", lineId: l.id, name: l.name })
                                 }
                               >
-                                <Trash2 className="size-5" />
+                                <Trash2 className="size-5" aria-hidden="true" />
                               </button>
                             )}
-                          </div>
-                        </div>
-                        {on && (
-                          <div className="mt-2 grid grid-cols-2 gap-2">
-                            <Button
-                              size="touch"
-                              variant="outline"
-                              className="border-2"
-                              onClick={() => setModal({ kind: "discount", lineId: l.id })}
-                            >
-                              {l.discount ? "Change discount" : "Discount"}
-                            </Button>
-                            <Button
-                              size="touch"
-                              variant="outline"
-                              className="border-2"
-                              onClick={() => setModal({ kind: "price", lineId: l.id })}
-                            >
-                              Price
-                            </Button>
                           </div>
                         )}
                       </div>
@@ -904,9 +908,9 @@ export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
                   return (
                     <div
                       key={d.id}
-                      className={`my-1 rounded-lg border-2 p-2 ${on ? "border-brand bg-brand-soft" : "border-transparent"}`}
+                      className={`my-0.5 rounded-lg border-2 px-2 py-1 ${on ? "border-brand bg-brand-soft" : "border-transparent"}`}
                     >
-                      <div className="flex items-start gap-2">
+                      <div className="flex items-start justify-between gap-2">
                         <button
                           type="button"
                           className="min-w-0 flex-1 text-left"
@@ -927,40 +931,15 @@ export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
                             </span>
                           )}
                         </button>
-                        {/* Price top right; the note and the bin under it (owner 2026-12-09). */}
-                        <div className="flex shrink-0 flex-col items-end gap-1">
-                          <span className="font-semibold tabular-nums">
-                            {rs(d.unitPriceMinor * BigInt(d.qty))}
-                          </span>
-                          <div className="flex gap-1">
-                            <button
-                              type="button"
-                              aria-label={`Note for ${d.name}`}
-                              title="Note for the kitchen"
-                              onClick={() => setModal({ kind: "note", lineId: d.id })}
-                              className={`inline-flex size-11 items-center justify-center rounded-md border-2 ${
-                                d.note
-                                  ? "border-brand bg-brand text-primary-foreground"
-                                  : "hover:border-brand"
-                              }`}
-                            >
-                              <StickyNote className="size-5" aria-hidden="true" />
-                            </button>
-                            <button
-                              type="button"
-                              aria-label={`Remove ${d.name}`}
-                              title="Remove"
-                              onClick={() => setDrafts((ds) => ds.filter((x) => x.id !== d.id))}
-                              className="text-destructive hover:border-destructive inline-flex size-11 items-center justify-center rounded-md border-2"
-                            >
-                              <Trash2 className="size-5" aria-hidden="true" />
-                            </button>
-                          </div>
-                        </div>
+                        <LinePrice
+                          grossMinor={d.unitPriceMinor * BigInt(d.qty)}
+                          discountMinor={0n}
+                        />
                       </div>
-                      {on && (
-                        <div className="mt-2 flex flex-col gap-2">
-                          <div className="flex items-center gap-2">
+                      {/* Quantity on the left when selected; note and bin in the bottom-right corner. */}
+                      <div className="mt-1 flex items-center gap-2">
+                        {on && (
+                          <>
                             <Button
                               size="touch"
                               variant="outline"
@@ -985,9 +964,33 @@ export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
                             >
                               <Plus />
                             </Button>
-                          </div>
+                          </>
+                        )}
+                        <div className="ml-auto flex gap-1">
+                          <button
+                            type="button"
+                            aria-label={`Note for ${d.name}`}
+                            title="Note for the kitchen"
+                            onClick={() => setModal({ kind: "note", lineId: d.id })}
+                            className={`inline-flex size-10 items-center justify-center rounded-md border-2 ${
+                              d.note
+                                ? "border-brand bg-brand text-primary-foreground"
+                                : "hover:border-brand"
+                            }`}
+                          >
+                            <StickyNote className="size-5" aria-hidden="true" />
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`Remove ${d.name}`}
+                            title="Remove"
+                            onClick={() => setDrafts((ds) => ds.filter((x) => x.id !== d.id))}
+                            className="text-destructive hover:border-destructive inline-flex size-10 items-center justify-center rounded-md border-2"
+                          >
+                            <Trash2 className="size-5" aria-hidden="true" />
+                          </button>
                         </div>
-                      )}
+                      </div>
                     </div>
                   );
                 })}
@@ -1473,6 +1476,34 @@ export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
   );
 }
 
+/** Line price, top right; a line discount strikes the gross and shows the price after it. */
+function LinePrice({
+  grossMinor,
+  discountMinor,
+  voided = false,
+}: {
+  grossMinor: bigint;
+  discountMinor: bigint;
+  voided?: boolean;
+}) {
+  if (discountMinor > 0n)
+    return (
+      <span className="shrink-0 text-right tabular-nums">
+        <s className="text-muted-foreground mr-1.5 text-sm" aria-label={`was ${rs(grossMinor)}`}>
+          {rs(grossMinor)}
+        </s>
+        <span className="text-brand font-semibold">{rs(grossMinor - discountMinor)}</span>
+      </span>
+    );
+  return (
+    <span
+      className={`shrink-0 font-semibold tabular-nums ${voided ? "text-muted-foreground line-through" : ""}`}
+    >
+      {rs(grossMinor)}
+    </span>
+  );
+}
+
 function Shell({
   children,
   left,
@@ -1486,10 +1517,7 @@ function Shell({
   return (
     <div className="flex h-dvh flex-col">
       <header className="border-brand bg-ink text-ink-foreground flex min-h-16 flex-wrap items-center justify-between gap-3 border-b-4 px-4 py-2">
-        <div className="flex flex-wrap items-center gap-3">
-          <span className="text-lg font-bold">{session.device.name}</span>
-          {left}
-        </div>
+        <div className="flex flex-wrap items-center gap-3">{left}</div>
         <div className="flex items-center gap-3">
           <OnlinePill />
           <strong className="text-base">{session.user.name}</strong>

@@ -72,13 +72,13 @@ describe.skipIf(!enabled)("POS2 discounts, prices, open items and combos (integr
     const o = await takeaway(cashier, [line("MN01")]); // 1,900.00
     const d = await discount(cashier, o, { discount: { kind: "percent", value: "10" } });
     expect(d.status, JSON.stringify(d.json)).toBe(200);
-    // 1,900 − 190 = 1,710; VAT 18% = 307.80; total 2,017.80 → 2,018 (rounding +0.20).
+    // 1,900 − 190 = 1,710; VAT 18% = 307.80; total 2,017.80 (no rounding).
     expect(d.json.totals).toMatchObject({
       subtotalMinor: "190000",
       billDiscountMinor: "19000",
       discountMinor: "19000",
       exclusiveTaxMinor: "30780",
-      totalMinor: "201800",
+      totalMinor: "201780",
     });
     expect(d.json.billDiscount).toEqual({
       kind: "percent",
@@ -92,7 +92,7 @@ describe.skipIf(!enabled)("POS2 discounts, prices, open items and combos (integr
       body: {
         version: d.json.version,
         clientId: newId(),
-        tenders: [{ methodId: cash, amountMinor: "201800" }],
+        tenders: [{ methodId: cash, amountMinor: "201780" }],
       },
     });
     expect(p.status, JSON.stringify(p.json)).toBe(201);

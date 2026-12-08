@@ -345,6 +345,8 @@ export interface OrderLineView {
   discount: { kind: "percent" | "amount"; value: string; reason: string } | null;
   /** Line discount plus its share of the bill discount. */
   discountMinor: string;
+  /** This line's own discount only (the cart shows gross struck through, then gross − this). */
+  lineDiscountMinor: string;
   seat: number | null;
   courseName: string | null;
 }

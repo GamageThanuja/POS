@@ -670,7 +670,8 @@ const rsMinor = (rs: number) => String(rs * 100);
 
 export const settings = {
   service_charge: { ratePercent: "10", orderTypes: ["dine_in"] },
-  rounding: { incrementMinor: "100" },
+  // Owner 2026-12-09: no total rounding; bills are charged to the cent (increment 1 cent).
+  rounding: { incrementMinor: "1" },
   quick_cash: {
     exact: true,
     notesMinor: [rsMinor(1000), rsMinor(2000), rsMinor(5000)],
