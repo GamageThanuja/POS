@@ -146,11 +146,11 @@ export function LoginScreen({
         {step === "pin" ? (
           <Button
             size="touch"
-            className="w-40 text-lg"
+            className="h-16 w-48 text-xl"
             disabled={disabled || pin.length < 4}
             onClick={submit}
           >
-            {busy ? "Checking…" : "Log in"}
+            {busy ? "Logging in…" : "Log in"}
           </Button>
         ) : (
           <div className="grid w-full max-w-md grid-cols-2 gap-3">

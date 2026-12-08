@@ -29,7 +29,7 @@ import {
   Trash2,
   UtensilsCrossed,
 } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ApprovalCancelled, useApproval } from "@/components/approval";
 import { OnlinePill } from "@/components/online-pill";
 import { useSession } from "@/components/session-provider";
@@ -143,6 +143,11 @@ export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
     refetchInterval: 15_000,
   });
   const [notice, setNotice] = useState<Notice>(null);
+  useEffect(() => {
+    if (notice?.kind !== "ok") return;
+    const t = setTimeout(() => setNotice(null), 4000);
+    return () => clearTimeout(t);
+  }, [notice]);
   const [busy, setBusy] = useState(false);
   const [flash, setFlash] = useState<string | null>(null);
   // One server order per new-order attempt: a retried Send never opens two (rule 8).
@@ -447,7 +452,7 @@ export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
           }),
       );
       qc.setQueryData(["order", saved.id], saved);
-      setNotice({ kind: "ok", text: `${line?.name ?? "Line"} voided` });
+      setNotice(null);
       refresh();
     } catch (e) {
       if (e instanceof ApiClientError && e.status === 409) await stale(e.message);
@@ -475,7 +480,7 @@ export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
             headers: token ? { "x-approval-token": token } : {},
           }),
       );
-      setNotice({ kind: "ok", text: `Order ${order.number} voided` });
+      setNotice(null);
       startNew();
       refresh();
     } catch (e) {
@@ -488,7 +493,6 @@ export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
   const adjust = async (
     path: string,
     body: Record<string, unknown>,
-    okText: string,
     spec?: Parameters<typeof withApproval>[0],
   ) => {
     if (!order) return;
@@ -507,7 +511,7 @@ export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
       // emptied order is gone (FR-TBL-07, -08, -10).
       if (saved.status === "merged" || saved.status === "voided") startNew();
       else if (saved.id !== order.id) setOrderId(saved.id);
-      setNotice({ kind: "ok", text: okText });
+      setNotice(null);
       refresh();
     } catch (e) {
       if (e instanceof ApiClientError && e.status === 409) await stale(e.message);
@@ -537,7 +541,6 @@ export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
     void adjust(
       "discount",
       { lineId, discount: d, reason },
-      `Discount ${discountLabel(d, rs)} applied`,
       {
         title: `Discount ${discountLabel(d, rs)} on ${line ? line.name : `order ${order.number}`}`,
         detail: `Applies to Rs. ${rs(base)}`,
@@ -556,7 +559,6 @@ export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
     void adjust(
       "line-price",
       { lineId, unitPriceMinor: unitPriceMinor.toString(), reason },
-      `${line?.name ?? "Line"} now Rs. ${rs(unitPriceMinor)}`,
       {
         title: `Price of ${line?.name ?? ""}: Rs. ${rs(line?.unitPriceMinor ?? "0")} → Rs. ${rs(unitPriceMinor)}`,
         reasons: [reason],
@@ -597,8 +599,7 @@ export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
     }
   };
 
-  const split = (r: SplitRequest) =>
-    void adjust("split", r, `Split into ${r.parts} parts. Pay each part.`);
+  const split = (r: SplitRequest) => void adjust("split", r);
 
   const printPart = async (billId: string) => {
     try {
@@ -645,7 +646,7 @@ export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
             label: "Undo split",
             hint: "While no part is paid",
             disabled: order?.splits.some((p) => p.status === "paid") ?? true,
-            onClick: () => void adjust("unsplit", {}, "The split was undone"),
+            onClick: () => void adjust("unsplit", {}),
           }
         : {
             label: "Split bill",
@@ -700,7 +701,7 @@ export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
               label: "Release table",
               hint: "Opened by mistake",
               disabled: !hasOrder || order.lines.some((l) => l.status !== "voided"),
-              onClick: () => void adjust("release", {}, "The table is free again"),
+              onClick: () => void adjust("release", {}),
             },
           ]
         : []),
@@ -806,7 +807,7 @@ export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
                     return (
                       <div
                         key={l.id}
-                        className={`my-0.5 rounded-lg border-2 px-2 py-1 ${on ? "border-brand bg-brand-soft" : "border-transparent"}`}
+                        className={`my-1.5 rounded-lg border-2 px-2.5 py-1.5 shadow-sm ${on ? "border-brand bg-brand-soft" : "bg-card border-border"}`}
                       >
                         <div className="flex items-start justify-between gap-2">
                           <button
@@ -908,7 +909,7 @@ export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
                   return (
                     <div
                       key={d.id}
-                      className={`my-0.5 rounded-lg border-2 px-2 py-1 ${on ? "border-brand bg-brand-soft" : "border-transparent"}`}
+                      className={`my-1.5 rounded-lg border-2 px-2.5 py-1.5 shadow-sm ${on ? "border-brand bg-brand-soft" : "bg-card border-border"}`}
                     >
                       <div className="flex items-start justify-between gap-2">
                         <button
@@ -1101,7 +1102,7 @@ export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
                       aria-checked={on}
                       disabled={order !== null && !on}
                       onClick={() => !order && chooseType(t)}
-                      className={`flex min-h-14 items-center justify-center gap-2 rounded-xl border-2 px-2 text-base font-bold shadow-sm transition active:scale-95 disabled:opacity-40 ${
+                      className={`flex h-14 items-center justify-center gap-2 rounded-xl border-2 px-2 text-base font-bold shadow-sm transition active:scale-95 disabled:opacity-40 ${
                         on ? "border-ink bg-ink text-ink-foreground" : "bg-card hover:border-brand"
                       }`}
                     >
@@ -1114,7 +1115,7 @@ export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
               <button
                 type="button"
                 onClick={() => setModal({ kind: "more" })}
-                className="bg-card hover:border-brand flex min-h-14 items-center justify-center gap-2 rounded-xl border-2 px-2 text-base font-bold shadow-sm transition active:scale-95"
+                className="bg-card hover:border-brand flex h-14 items-center justify-center gap-2 rounded-xl border-2 px-2 text-base font-bold shadow-sm transition active:scale-95"
               >
                 <Menu className="size-6" aria-hidden="true" />
                 More
@@ -1202,17 +1203,22 @@ export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
             )}
           </div>
 
-          <div className="border-t p-3">
+          {/* Same height as the cart's 2 x 2 tile band so both bottom bands line up (owner 2026-12-09). */}
+          <div className="relative border-t p-3">
             <p
               role={notice?.kind === "error" ? "alert" : "status"}
-              className={`mb-2 min-h-6 font-medium ${notice?.kind === "error" ? "text-destructive" : "text-brand"}`}
+              className={`pointer-events-none absolute inset-x-3 -top-3 z-10 -translate-y-full rounded-lg px-4 py-2 font-medium shadow-md empty:hidden ${
+                notice?.kind === "error"
+                  ? "bg-destructive text-white"
+                  : "bg-brand text-primary-foreground"
+              }`}
             >
               {notice?.text}
             </p>
             <div className={`grid gap-3 ${canPay ? "grid-cols-[2fr_1fr]" : "grid-cols-1"}`}>
               <Button
                 size="touch"
-                className="h-16 text-xl"
+                className="h-[7.75rem] text-2xl"
                 disabled={busy || drafts.length === 0}
                 onClick={() => void onSend()}
               >
@@ -1223,7 +1229,7 @@ export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
               {canPay && (
                 <Button
                   size="touch"
-                  className="bg-busy text-busy-foreground hover:bg-busy/85 h-16 text-xl"
+                  className="bg-busy text-busy-foreground hover:bg-busy/85 h-[7.75rem] text-2xl"
                   disabled={busy || !canPayNow}
                   title={canPayNow ? undefined : "Send the order first, then open it to pay"}
                   onClick={onPay}
@@ -1299,22 +1305,11 @@ export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
           }}
           onPick={(t) => {
             const m = modal.mode;
-            if (m.kind === "transfer")
-              void adjust("transfer", { tableId: t.id }, `Moved to table ${t.name}`);
+            if (m.kind === "transfer") void adjust("transfer", { tableId: t.id });
             else if (m.kind === "move")
-              void adjust(
-                "move-lines",
-                { tableId: t.id, lineIds: modal.lineIds ?? [] },
-                `Moved ${m.count} item${m.count === 1 ? "" : "s"} to table ${t.name}`,
-              );
+              void adjust("move-lines", { tableId: t.id, lineIds: modal.lineIds ?? [] });
           }}
-          onMerge={(tables) =>
-            void adjust(
-              "merge-tables",
-              { tableIds: tables.map((t) => t.id) },
-              `Joined ${tables.map((t) => t.name).join(", ")}`,
-            )
-          }
+          onMerge={(tables) => void adjust("merge-tables", { tableIds: tables.map((t) => t.id) })}
           onClose={() => setModal(null)}
         />
       )}
@@ -1431,11 +1426,7 @@ export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
           }
           onApply={(d, reason) => applyDiscount(modal.lineId, d, reason)}
           onRemove={() =>
-            void adjust(
-              "discount",
-              { lineId: modal.lineId, discount: null, reason: "Removed" },
-              "Discount removed",
-            )
+            void adjust("discount", { lineId: modal.lineId, discount: null, reason: "Removed" })
           }
           onClose={() => setModal(null)}
         />
@@ -1455,13 +1446,7 @@ export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
         <PriceListDialog
           lists={menu.priceLists}
           currentId={order.priceList?.id ?? null}
-          onPick={(id) =>
-            void adjust(
-              "price-list",
-              { priceListId: id },
-              `Price list: ${menu.priceLists.find((p) => p.id === id)?.name ?? "automatic"}`,
-            )
-          }
+          onPick={(id) => void adjust("price-list", { priceListId: id })}
           onClose={() => setModal(null)}
         />
       )}

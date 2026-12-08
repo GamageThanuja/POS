@@ -18,16 +18,70 @@ const STATUS_LABEL: Record<PosTable["status"], string> = {
   bill_printed: "Bill printed",
 };
 const STATUS_CLASS: Record<PosTable["status"], string> = {
-  free: "border-brand/50 bg-card text-card-foreground",
+  free: "border-brand/40 bg-card text-card-foreground hover:border-brand",
   occupied: "border-busy bg-busy text-busy-foreground",
   bill_printed: "border-brand bg-brand text-primary-foreground",
 };
 
+/** Chairs around a tabletop, in a 100 × 64 box (owner 2026-12-09: a cleaner, drawn floor). */
+function TableDrawing({ shape, seats }: { shape: PosTable["shape"]; seats: number }) {
+  const n = Math.max(1, Math.min(seats, 12));
+  const chairs: { x: number; y: number }[] = [];
+  let top: React.ReactNode;
+  if (shape === "round" || shape === "oval") {
+    const rx = shape === "oval" ? 26 : 17;
+    const ry = 17;
+    top = <ellipse cx={50} cy={32} rx={rx} ry={ry} />;
+    for (let i = 0; i < n; i++) {
+      const a = (2 * Math.PI * i) / n - Math.PI / 2;
+      chairs.push({ x: 50 + (rx + 9) * Math.cos(a), y: 32 + (ry + 9) * Math.sin(a) });
+    }
+  } else {
+    const w = shape === "long" ? 64 : 34;
+    const h = shape === "long" ? 26 : 34;
+    top = <rect x={50 - w / 2} y={32 - h / 2} width={w} height={h} rx={5} />;
+    if (shape === "square" && n <= 4) {
+      const sides = [
+        { x: 50, y: 32 - h / 2 - 8 },
+        { x: 50, y: 32 + h / 2 + 8 },
+        { x: 50 - w / 2 - 8, y: 32 },
+        { x: 50 + w / 2 + 8, y: 32 },
+      ];
+      chairs.push(...sides.slice(0, n));
+    } else {
+      const upper = Math.ceil(n / 2);
+      const row = (count: number, y: number) => {
+        for (let i = 0; i < count; i++) chairs.push({ x: 50 - w / 2 + (w * (i + 0.5)) / count, y });
+      };
+      row(upper, 32 - h / 2 - 8);
+      row(n - upper, 32 + h / 2 + 8);
+    }
+  }
+  return (
+    <svg viewBox="0 0 100 64" className="h-14 w-full" aria-hidden="true">
+      <g fill="currentColor" opacity={0.35}>
+        {chairs.map((c, i) => (
+          <circle key={i} cx={c.x} cy={c.y} r={4.5} />
+        ))}
+      </g>
+      <g
+        fill="currentColor"
+        fillOpacity={0.12}
+        stroke="currentColor"
+        strokeOpacity={0.55}
+        strokeWidth={2}
+      >
+        {top}
+      </g>
+    </svg>
+  );
+}
+
 const minutes = (iso: string) => Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60_000));
 
 /**
- * W4 · Floor plan (FR-TBL-01..-11): areas as tabs; tables drawn on the area's
- * grid on tablets and desktops, a tile list in the same order on phones.
+ * W4 · Floor plan (FR-TBL-01..-11): areas as tabs; every table is an equal card on
+ * one even grid, in the plan's row order, with its shape and chairs drawn in it.
  * The same view picks the target table for transfer, move items and merge.
  */
 export function FloorPlan({
@@ -96,45 +150,50 @@ export function FloorPlan({
         ? "Tap the tables to join. Their orders move onto this one."
         : "Tap the new table. If it is busy, the items join its order.";
 
-  const tableButton = (t: PosTable, style?: React.CSSProperties) => {
+  const tableButton = (t: PosTable) => {
     const own = isOwn(t);
     const picked = chosen.some((x) => x.id === t.id);
-    const round = t.shape === "round" || t.shape === "oval";
     // The order's own tables read as taken even while the cached floor still says free.
     const status = own && t.status === "free" ? "occupied" : t.status;
     return (
       <button
         key={t.id}
         type="button"
-        style={style}
         disabled={own}
         aria-pressed={mode.kind === "merge" ? picked : undefined}
         aria-label={`Table ${t.name}, ${own ? "This order" : STATUS_LABEL[t.status]}${t.linkedTo ? `, joined to ${t.linkedTo}` : ""}${t.order ? `, Rs. ${rs(t.order.totalMinor)}` : ""}`}
         onClick={() => tap(t)}
-        className={`@container flex min-h-20 flex-col items-center justify-center gap-0.5 overflow-hidden border-2 p-1 text-center shadow-sm transition active:scale-95 disabled:opacity-60 ${
-          round ? "rounded-full" : "rounded-lg"
-        } ${STATUS_CLASS[status]} ${picked ? "ring-brand ring-4 ring-offset-2" : ""} ${
-          own ? "outline-brand outline-2 outline-dashed" : ""
-        }`}
+        className={`flex h-44 flex-col rounded-2xl border-2 p-3 text-left shadow-sm transition hover:shadow-md active:scale-[0.97] disabled:opacity-70 ${STATUS_CLASS[status]} ${
+          picked ? "ring-brand ring-4 ring-offset-2" : ""
+        } ${own ? "outline-brand outline-2 outline-offset-2 outline-dashed" : ""}`}
       >
-        <span className="text-lg leading-none font-bold">{t.name}</span>
+        <span className="flex items-start justify-between gap-2">
+          <span className="text-2xl leading-none font-bold">{t.name}</span>
+          <span className="rounded-full bg-current/10 px-2 py-0.5 text-xs font-semibold">
+            {own
+              ? "This order"
+              : t.order
+                ? `${minutes(t.order.openedAt)} min`
+                : t.linkedTo
+                  ? "Joined"
+                  : "Free"}
+          </span>
+        </span>
+        <span className="my-auto block">
+          <TableDrawing shape={t.shape} seats={t.seats} />
+        </span>
         {t.linkedTo ? (
-          <span className="text-xs">+ {t.linkedTo}</span>
+          <span className="text-sm">+ joined to {t.linkedTo}</span>
         ) : t.order ? (
-          <>
-            {/* Small tables show the total only (the label still reads it all). */}
-            <span className="text-sm font-semibold tabular-nums @max-[7rem]:text-xs">
-              <span className="@max-[7rem]:hidden">Rs. </span>
-              {rs(t.order.totalMinor)}
-            </span>
-            <span className="text-xs opacity-80 @max-[8rem]:hidden">
-              {t.order.guests ? `${t.order.guests} · ` : ""}
-              {minutes(t.order.openedAt)} min
+          <span className="flex flex-col">
+            <span className="text-base font-bold tabular-nums">Rs. {rs(t.order.totalMinor)}</span>
+            <span className="truncate text-xs opacity-80">
+              {t.order.guests ? `${t.order.guests} guests` : ""}
               {t.order.waiterName ? ` · ${t.order.waiterName.split(" ")[0]}` : ""}
             </span>
-          </>
+          </span>
         ) : (
-          <span className="text-xs opacity-70">{t.seats} seats</span>
+          <span className="text-sm opacity-70">{t.seats} seats</span>
         )}
       </button>
     );
@@ -184,25 +243,9 @@ export function FloorPlan({
         {!area && <p className="text-muted-foreground p-6 text-center">Loading the floor…</p>}
         {area && (
           <div role="tabpanel" aria-label={area.name} className="mt-3 min-h-0 flex-1 overflow-auto">
-            {/* Tablets and desktops: the drawn plan (FR-TBL-01). */}
-            <div
-              className="bg-muted/40 relative hidden w-full rounded-lg border md:block"
-              style={{ aspectRatio: `${area.gridW} / ${area.gridH}` }}
-            >
-              {visible.map((t) =>
-                tableButton(t, {
-                  position: "absolute",
-                  left: `${(t.x / area.gridW) * 100}%`,
-                  top: `${(t.y / area.gridH) * 100}%`,
-                  width: `${(t.w / area.gridW) * 100}%`,
-                  height: `${(t.h / area.gridH) * 100}%`,
-                  minHeight: 0,
-                }),
-              )}
-            </div>
-            {/* Phones: tiles in the same order (FR-TBL-04). */}
-            <div className="grid grid-cols-3 gap-2 md:hidden">
-              {visible.map((t) => tableButton(t))}
+            {/* One even grid in the plan's order, row by row (FR-TBL-01, -04). */}
+            <div className="bg-muted/40 grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-4 rounded-xl border p-4">
+              {[...visible].sort((a, b) => a.y - b.y || a.x - b.x).map((t) => tableButton(t))}
             </div>
             {visible.length === 0 && (
               <p className="text-muted-foreground p-6 text-center">No tables of yours here.</p>
@@ -213,7 +256,7 @@ export function FloorPlan({
         <div className="text-muted-foreground mt-3 flex flex-wrap items-center gap-4 text-sm">
           {(Object.keys(STATUS_LABEL) as PosTable["status"][]).map((st) => (
             <span key={st} className="flex items-center gap-1.5">
-              <span className={`inline-block size-4 rounded border-2 ${STATUS_CLASS[st]}`} />
+              <span className={`inline-block size-4 rounded-md border-2 ${STATUS_CLASS[st]}`} />
               {STATUS_LABEL[st]}
             </span>
           ))}

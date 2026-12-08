@@ -138,7 +138,8 @@ test("a waiter's void needs a manager PIN (W6)", async ({ page }) => {
   const pad = page.getByRole("group", { name: "Manager PIN keypad" });
   for (const d of "2222") await pad.getByRole("button", { name: d, exact: true }).click();
   await page.getByRole("button", { name: "Approve" }).click();
-  await expect(page.getByText("Crab Soup voided")).toBeVisible();
+  // No success banner (owner 2026-12-09): the line itself shows VOID.
+  await expect(order(page).getByText("VOID", { exact: true })).toBeVisible();
   await expect(page.getByTestId("total")).toHaveText("Rs. 0.00");
   expect(problems).toEqual([]);
 });
@@ -176,7 +177,6 @@ test("combo, open item and a bill discount within the cashier's limit (FR-ORD-05
   await page.getByRole("button", { name: "10%" }).click();
   await page.getByRole("button", { name: "Regular customer" }).click();
   await page.getByRole("button", { name: "Apply discount" }).click();
-  await expect(page.getByText("Discount 10% applied")).toBeVisible();
   await expect(order(page).getByLabel("was 500.00")).toBeVisible();
   await expect(order(page).getByText("450.00", { exact: true })).toBeVisible();
 
@@ -185,7 +185,6 @@ test("combo, open item and a bill discount within the cashier's limit (FR-ORD-05
   await page.getByRole("button", { name: "10%" }).click();
   await page.getByRole("button", { name: "Regular customer" }).click();
   await page.getByRole("button", { name: "Apply discount" }).click();
-  await expect(page.getByText("Discount 10% applied").last()).toBeVisible();
   // 2,100 + 500 − 50 = 2,550; −255 = 2,295; VAT 18% = 413.10; no rounding (owner 2026-12-09).
   await expect(page.getByTestId("total")).toHaveText("Rs. 2,708.10");
   await expect(order(page).getByText("Rounding")).toHaveCount(0);
@@ -261,7 +260,6 @@ test("floor plan: seat a free table, send, then transfer the order to another ta
     .getByRole("button", { name: `${to}, Free` })
     .click();
   await expect(page.getByTestId("order-title")).toHaveText(to);
-  await expect(page.getByText(`Moved to table ${to.replace("Table ", "")}`)).toBeVisible();
 
   // The old table is free again, the new one shows the order's total.
   await page.getByRole("button", { name: "Floor plan" }).click();
