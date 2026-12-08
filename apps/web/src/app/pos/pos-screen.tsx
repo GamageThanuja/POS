@@ -1,0 +1,845 @@
+"use client";
+
+import type {
+  MenuItem,
+  OpenOrderSummary,
+  OrderView,
+  PosArea,
+  PosMenu,
+  ReceiptView,
+} from "@pos/contracts/pos";
+import { newId } from "@pos/core/id";
+import { Button } from "@pos/ui/components/button";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { ListOrdered, Lock, Minus, Plus, Search, Trash2 } from "lucide-react";
+import { useMemo, useRef, useState } from "react";
+import { ApprovalCancelled, useApproval } from "@/components/approval";
+import { OnlinePill } from "@/components/online-pill";
+import { useSession } from "@/components/session-provider";
+import { api, ApiClientError } from "@/lib/api-client";
+import { hhmm, rs } from "@/lib/format";
+import { AddonDialog } from "./addon-dialog";
+import { DetailsDialog } from "./details-dialog";
+import {
+  contextFromOrder,
+  missingDetails,
+  previewTotals,
+  TYPE_LABEL,
+  unitPriceFor,
+  type DraftLine,
+  type OrderContext,
+} from "./model";
+import { OpenOrdersDialog } from "./open-orders-dialog";
+import { PaymentDialog } from "./payment-dialog";
+import { ReceiptDialog } from "./receipt-dialog";
+import { VoidDialog } from "./void-dialog";
+
+const ROLE_LABEL: Record<string, string> = {
+  owner: "Owner",
+  manager: "Manager",
+  cashier: "Cashier",
+  waiter: "Waiter",
+  kitchen: "Kitchen",
+};
+
+type Notice = { kind: "error" | "ok"; text: string } | null;
+type Modal =
+  | { kind: "details"; then?: "send" | "pay" }
+  | { kind: "addons"; item: MenuItem }
+  | { kind: "orders" }
+  | { kind: "pay"; order: OrderView }
+  | { kind: "receipt"; receipt: ReceiptView }
+  | { kind: "void-line"; lineId: string; name: string }
+  | { kind: "void-order" }
+  | null;
+
+const NEW_ORDER: OrderContext = { type: "takeaway" };
+
+/**
+ * W5 · Order screen, simplified (docs/plans/POS1.md): tap items, send to the
+ * kitchen, pay. Waiters send; cashiers, managers and owners also take payment.
+ */
+export function PosScreen() {
+  const { session, lock } = useSession();
+  const qc = useQueryClient();
+  const { withApproval, dialog: approvalDialog } = useApproval();
+  const csrf = session.csrfToken;
+  const canPay = !["waiter", "kitchen"].includes(session.user.role);
+
+  const menuQ = useQuery({ queryKey: ["menu"], queryFn: () => api<PosMenu>("/api/pos/menu") });
+  const tablesQ = useQuery({
+    queryKey: ["tables"],
+    queryFn: () => api<{ areas: PosArea[] }>("/api/pos/tables"),
+    refetchInterval: 15_000,
+  });
+  const ordersQ = useQuery({
+    queryKey: ["orders"],
+    queryFn: () => api<{ orders: OpenOrderSummary[] }>("/api/orders"),
+    refetchInterval: 15_000,
+  });
+
+  const [orderId, setOrderId] = useState<string | null>(null);
+  const orderQ = useQuery({
+    queryKey: ["order", orderId],
+    queryFn: () => api<OrderView>(`/api/orders/${orderId}`),
+    enabled: orderId !== null,
+  });
+  const order = orderId ? (orderQ.data ?? null) : null;
+
+  const [ctx, setCtx] = useState<OrderContext>(NEW_ORDER);
+  const [drafts, setDrafts] = useState<DraftLine[]>([]);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [category, setCategory] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
+  const [modal, setModal] = useState<Modal>(null);
+  const [notice, setNotice] = useState<Notice>(null);
+  const [busy, setBusy] = useState(false);
+  const [flash, setFlash] = useState<string | null>(null);
+  // One server order per new-order attempt: a retried Send never opens two (rule 8).
+  const createId = useRef(newId());
+
+  const menu = menuQ.data;
+  const type = order?.type ?? ctx.type;
+  const totals = useMemo(
+    () => (menu ? previewTotals(menu, ctx, order, drafts) : null),
+    [menu, ctx, order, drafts],
+  );
+
+  if (session.user.role === "kitchen") {
+    return (
+      <Shell onLock={() => void lock("manual")}>
+        <main className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
+          <h1 className="text-3xl font-bold">Hello, {session.user.name.split(" ")[0]}</h1>
+          <p className="text-muted-foreground text-lg">
+            The kitchen screen comes in a later update. There is nothing to do here yet.
+          </p>
+        </main>
+      </Shell>
+    );
+  }
+
+  if (menuQ.isError) {
+    return (
+      <Shell onLock={() => void lock("manual")}>
+        <main className="flex flex-1 flex-col items-center justify-center gap-4 p-6">
+          <p role="alert" className="text-destructive text-lg">
+            The menu could not be loaded: {menuQ.error.message}
+          </p>
+          <Button size="touch" onClick={() => void menuQ.refetch()}>
+            Try again
+          </Button>
+        </main>
+      </Shell>
+    );
+  }
+  if (!menu || !totals) {
+    return (
+      <Shell onLock={() => void lock("manual")}>
+        <main className="flex flex-1 items-center justify-center text-lg">Loading the menu…</main>
+      </Shell>
+    );
+  }
+
+  const fail = (e: unknown) => {
+    if (e instanceof ApprovalCancelled) return;
+    setNotice({ kind: "error", text: e instanceof Error ? e.message : "Something went wrong" });
+  };
+  const refresh = () => {
+    void qc.invalidateQueries({ queryKey: ["orders"] });
+    void qc.invalidateQueries({ queryKey: ["tables"] });
+  };
+  /** Rule 15: someone else changed the order; reload it and say so. */
+  const stale = async (message: string) => {
+    setModal(null);
+    setNotice({ kind: "error", text: message });
+    if (orderId) await qc.invalidateQueries({ queryKey: ["order", orderId] });
+    refresh();
+  };
+
+  const startNew = () => {
+    setOrderId(null);
+    setCtx(NEW_ORDER);
+    setDrafts([]);
+    setSelected(null);
+    createId.current = newId();
+  };
+
+  const openOrder = (id: string) => {
+    if (drafts.length > 0) {
+      setNotice({ kind: "error", text: "Send or remove the new items first." });
+      return;
+    }
+    setModal(null);
+    setNotice(null);
+    setSelected(null);
+    setOrderId(id);
+  };
+
+  // ── Lines ────────────────────────────────────────────────────────────────
+
+  const addItem = (item: MenuItem, addonOptionIds: string[] = [], addonNames: string[] = []) => {
+    const unit = unitPriceFor(menu, item, type, addonOptionIds);
+    setFlash(item.id);
+    setTimeout(() => setFlash((f) => (f === item.id ? null : f)), 250);
+    setDrafts((ds) => {
+      const same = ds.find(
+        (d) => d.itemId === item.id && d.addonOptionIds.join() === addonOptionIds.join() && !d.note,
+      );
+      if (same) {
+        setSelected(same.id);
+        return ds.map((d) => (d === same ? { ...d, qty: d.qty + 1 } : d));
+      }
+      const line: DraftLine = {
+        id: newId(),
+        itemId: item.id,
+        name: item.name,
+        qty: 1,
+        addonOptionIds,
+        addonNames,
+        unitPriceMinor: unit,
+        taxGroupId: item.taxGroupId,
+        note: "",
+      };
+      setSelected(line.id);
+      return [...ds, line];
+    });
+  };
+
+  const tapItem = (item: MenuItem) => {
+    setNotice(null);
+    if (item.soldOut || !item.available[type]) return;
+    if (item.addonGroupIds.length > 0) setModal({ kind: "addons", item });
+    else addItem(item);
+  };
+
+  const changeQty = (id: string, delta: number) =>
+    setDrafts((ds) =>
+      ds.flatMap((d) =>
+        d.id !== id ? [d] : d.qty + delta <= 0 ? [] : [{ ...d, qty: d.qty + delta }],
+      ),
+    );
+
+  /** Prices follow the order type (price lists): reprice drafts when it changes. */
+  const applyContext = (next: OrderContext) => {
+    setCtx(next);
+    if (next.type !== ctx.type) {
+      setDrafts((ds) =>
+        ds.flatMap((d) => {
+          const item = menu.items.find((i) => i.id === d.itemId);
+          return item
+            ? [{ ...d, unitPriceMinor: unitPriceFor(menu, item, next.type, d.addonOptionIds) }]
+            : [];
+        }),
+      );
+    }
+  };
+
+  // ── Send and pay ─────────────────────────────────────────────────────────
+
+  const wireLines = () =>
+    drafts.map((d) => ({
+      id: d.id,
+      itemId: d.itemId,
+      quantity: String(d.qty),
+      addonOptionIds: d.addonOptionIds,
+      ...(d.note.trim() ? { note: d.note.trim() } : {}),
+    }));
+
+  /** Sends the drafts (a new order or another round). Returns the saved order. */
+  const send = async (context = ctx): Promise<OrderView | null> => {
+    if (drafts.length === 0) return order;
+    if (!order) {
+      const missing = missingDetails(context);
+      if (missing) return null;
+    }
+    setBusy(true);
+    try {
+      const saved = order
+        ? await api<OrderView>(`/api/orders/${order.id}/lines`, {
+            csrf,
+            body: { version: order.version, lines: wireLines() },
+          })
+        : await api<OrderView>("/api/orders", {
+            csrf,
+            body: {
+              clientId: createId.current,
+              type: context.type,
+              ...(context.tableId ? { tableId: context.tableId } : {}),
+              ...(context.guests ? { guests: context.guests } : {}),
+              ...(context.customerName ? { customerName: context.customerName.trim() } : {}),
+              ...(context.customerPhone ? { customerPhone: context.customerPhone.trim() } : {}),
+              ...(context.deliveryAddress
+                ? { deliveryAddress: context.deliveryAddress.trim() }
+                : {}),
+              ...(context.deliveryZone ? { deliveryZone: context.deliveryZone } : {}),
+              lines: wireLines(),
+            },
+          });
+      qc.setQueryData(["order", saved.id], saved);
+      setOrderId(saved.id);
+      setCtx(contextFromOrder(saved));
+      setDrafts([]);
+      setSelected(null);
+      createId.current = newId();
+      setNotice({ kind: "ok", text: `Sent to the kitchen · Order ${saved.number}` });
+      refresh();
+      return saved;
+    } catch (e) {
+      if (e instanceof ApiClientError && e.status === 409) await stale(e.message);
+      else fail(e);
+      return null;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const onSend = async () => {
+    if (!order && missingDetails(ctx)) return setModal({ kind: "details", then: "send" });
+    await send();
+  };
+
+  const onPay = async () => {
+    if (!order && missingDetails(ctx)) return setModal({ kind: "details", then: "pay" });
+    const saved = drafts.length > 0 ? await send() : order;
+    if (saved) setModal({ kind: "pay", order: saved });
+  };
+
+  const voidLine = async (lineId: string, reason: string, made: boolean) => {
+    if (!order) return;
+    setModal(null);
+    const line = order.lines.find((l) => l.id === lineId);
+    try {
+      const saved = await withApproval(
+        {
+          title: `Void ${line?.quantity ?? ""} × ${line?.name ?? ""} · Rs. ${rs(line?.grossMinor ?? "0")}`,
+          detail: `Order ${order.number}`,
+          reasons: [reason],
+          subjectType: "order_line",
+          subjectId: lineId,
+          payload: { orderId: order.id, lineId, reason, made },
+        },
+        (token) =>
+          api<OrderView>(`/api/orders/${order.id}/void-line`, {
+            csrf,
+            body: { version: order.version, lineId, reason, made },
+            headers: token ? { "x-approval-token": token } : {},
+          }),
+      );
+      qc.setQueryData(["order", saved.id], saved);
+      setNotice({ kind: "ok", text: `${line?.name ?? "Line"} voided` });
+      refresh();
+    } catch (e) {
+      if (e instanceof ApiClientError && e.status === 409) await stale(e.message);
+      else fail(e);
+    }
+  };
+
+  const voidOrder = async (reason: string, made: boolean) => {
+    if (!order) return;
+    setModal(null);
+    try {
+      await withApproval(
+        {
+          title: `Void order ${order.number} · Rs. ${rs(order.totals.totalMinor)}`,
+          detail: order.table ? `Table ${order.table.name}` : (order.customerName ?? undefined),
+          reasons: [reason],
+          subjectType: "order",
+          subjectId: order.id,
+          payload: { orderId: order.id, reason, made },
+        },
+        (token) =>
+          api(`/api/orders/${order.id}/void`, {
+            csrf,
+            body: { version: order.version, reason, made },
+            headers: token ? { "x-approval-token": token } : {},
+          }),
+      );
+      setNotice({ kind: "ok", text: `Order ${order.number} voided` });
+      startNew();
+      refresh();
+    } catch (e) {
+      if (e instanceof ApiClientError && e.status === 409) await stale(e.message);
+      else fail(e);
+    }
+  };
+
+  // ── Layout ───────────────────────────────────────────────────────────────
+
+  const q = search.trim().toLowerCase();
+  const visible = menu.items.filter((i) =>
+    q
+      ? i.name.toLowerCase().includes(q) || i.code.toLowerCase() === q
+      : (category ?? menu.categories[0]?.id) === i.categoryId,
+  );
+  const sentLines = order?.lines ?? [];
+  const rounds = [...new Set(sentLines.map((l) => l.roundNumber ?? 0))];
+  const orderTitle = order
+    ? order.table
+      ? `Table ${order.table.name}`
+      : `${TYPE_LABEL[order.type]} · ${order.customerName ?? ""}`
+    : ctx.type === "dine_in"
+      ? ctx.tableName
+        ? `Table ${ctx.tableName}`
+        : "Dine-in · choose a table"
+      : `${TYPE_LABEL[ctx.type]}${ctx.customerName ? ` · ${ctx.customerName}` : ""}`;
+  const openCount = ordersQ.data?.orders.length ?? 0;
+
+  return (
+    <Shell
+      onLock={() => void lock("manual")}
+      left={
+        <>
+          <Button size="touch" variant="secondary" onClick={startNew} disabled={busy}>
+            <Plus aria-hidden="true" /> New order
+          </Button>
+          <Button size="touch" variant="secondary" onClick={() => setModal({ kind: "orders" })}>
+            <ListOrdered aria-hidden="true" /> Open orders ({openCount})
+          </Button>
+        </>
+      }
+    >
+      <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[minmax(20rem,26rem)_11rem_1fr]">
+        {/* Order (left) */}
+        <section aria-label="Order" className="flex min-h-0 flex-col border-r">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b p-3">
+            <div>
+              <h1 className="text-xl font-bold" data-testid="order-title">
+                {orderTitle}
+              </h1>
+              <p className="text-muted-foreground text-sm">
+                {order
+                  ? `Order ${order.number} · ${TYPE_LABEL[order.type]}${order.guests ? ` · ${order.guests} guests` : ""} · since ${hhmm(order.openedAt)}`
+                  : `New order · ${TYPE_LABEL[ctx.type]}`}
+              </p>
+            </div>
+            <Button
+              size="touch"
+              variant="outline"
+              className="border-2"
+              onClick={() => setModal({ kind: "details" })}
+            >
+              {order ? "Details" : "Type & customer"}
+            </Button>
+          </div>
+
+          <div className="min-h-0 flex-1 overflow-y-auto p-3">
+            {sentLines.length === 0 && drafts.length === 0 && (
+              <p className="text-muted-foreground mt-8 text-center">
+                Tap items on the right to add them.
+              </p>
+            )}
+            {rounds.map((r) => (
+              <div key={r} className="mb-3">
+                <p className="text-muted-foreground text-xs font-bold tracking-wide uppercase">
+                  Round {r} · sent
+                </p>
+                {sentLines
+                  .filter((l) => (l.roundNumber ?? 0) === r)
+                  .map((l) => (
+                    <div key={l.id} className="flex items-start justify-between gap-2 py-1.5">
+                      <div
+                        className={
+                          l.status === "voided" ? "text-muted-foreground line-through" : ""
+                        }
+                      >
+                        <p className="text-base">
+                          {l.quantity} × {l.name}
+                        </p>
+                        {l.addons.length > 0 && (
+                          <p className="text-muted-foreground text-sm">
+                            + {l.addons.map((a) => a.name).join(" · + ")}
+                          </p>
+                        )}
+                        {l.note && (
+                          <p className="text-sm text-amber-800 dark:text-amber-300">{l.note}</p>
+                        )}
+                        {l.status === "voided" && <p className="text-xs no-underline">VOID</p>}
+                      </div>
+                      <div className="flex items-center gap-1">
+                        <span
+                          className={
+                            l.status === "voided" ? "text-muted-foreground line-through" : ""
+                          }
+                        >
+                          {rs(l.grossMinor)}
+                        </span>
+                        {l.status !== "voided" && (
+                          <button
+                            type="button"
+                            aria-label={`Void ${l.name}`}
+                            className="text-destructive inline-flex size-11 items-center justify-center rounded-md hover:bg-red-50 dark:hover:bg-red-950"
+                            onClick={() =>
+                              setModal({ kind: "void-line", lineId: l.id, name: l.name })
+                            }
+                          >
+                            <Trash2 className="size-5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+              </div>
+            ))}
+
+            {drafts.length > 0 && (
+              <div>
+                <p className="text-xs font-bold tracking-wide text-amber-700 uppercase dark:text-amber-400">
+                  {order ? `Round ${rounds.length + 1} · ` : ""}Not sent
+                </p>
+                {drafts.map((d) => {
+                  const on = selected === d.id;
+                  return (
+                    <div
+                      key={d.id}
+                      className={`my-1 rounded-lg border-2 p-2 ${on ? "border-blue-700 bg-blue-50 dark:bg-blue-950" : "border-transparent"}`}
+                    >
+                      <button
+                        type="button"
+                        className="flex w-full items-start justify-between gap-2 text-left"
+                        onClick={() => setSelected(on ? null : d.id)}
+                        aria-expanded={on}
+                      >
+                        <span>
+                          <span className="block text-base font-semibold">
+                            {d.qty} × {d.name}
+                          </span>
+                          {d.addonNames.length > 0 && (
+                            <span className="text-muted-foreground block text-sm">
+                              + {d.addonNames.join(" · + ")}
+                            </span>
+                          )}
+                          {d.note && (
+                            <span className="block text-sm text-amber-800 dark:text-amber-300">
+                              {d.note}
+                            </span>
+                          )}
+                        </span>
+                        <span className="font-semibold">
+                          {rs(d.unitPriceMinor * BigInt(d.qty))}
+                        </span>
+                      </button>
+                      {on && (
+                        <div className="mt-2 flex flex-col gap-2">
+                          <div className="flex items-center gap-2">
+                            <Button
+                              size="touch"
+                              variant="outline"
+                              className="border-2"
+                              aria-label="One less"
+                              onClick={() => changeQty(d.id, -1)}
+                            >
+                              <Minus />
+                            </Button>
+                            <span
+                              className="w-10 text-center text-2xl font-bold"
+                              aria-live="polite"
+                            >
+                              {d.qty}
+                            </span>
+                            <Button
+                              size="touch"
+                              variant="outline"
+                              className="border-2"
+                              aria-label="One more"
+                              onClick={() => changeQty(d.id, 1)}
+                            >
+                              <Plus />
+                            </Button>
+                            <Button
+                              size="touch"
+                              variant="ghost"
+                              className="text-destructive ml-auto"
+                              onClick={() => setDrafts((ds) => ds.filter((x) => x.id !== d.id))}
+                            >
+                              Remove
+                            </Button>
+                          </div>
+                          <input
+                            className="bg-background h-11 rounded-md border-2 px-3"
+                            placeholder="Note for the kitchen (e.g. less spicy)"
+                            aria-label={`Note for ${d.name}`}
+                            maxLength={140}
+                            value={d.note}
+                            onChange={(e) =>
+                              setDrafts((ds) =>
+                                ds.map((x) => (x.id === d.id ? { ...x, note: e.target.value } : x)),
+                              )
+                            }
+                          />
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          <div className="border-t p-3" aria-label="Totals">
+            <TotalRow label="Subtotal" value={totals.subtotalMinor} />
+            {totals.serviceChargeMinor > 0n && (
+              <TotalRow
+                label={`Service charge ${menu.totals.serviceCharge?.ratePercent ?? ""}%`}
+                value={totals.serviceChargeMinor}
+              />
+            )}
+            {totals.taxes
+              .filter((t) => t.amountMinor > 0n)
+              .map((t) => (
+                <TotalRow
+                  key={t.id}
+                  label={t.inclusive ? `${t.name} (incl.)` : t.name}
+                  value={t.amountMinor}
+                />
+              ))}
+            {totals.deliveryChargeMinor > 0n && (
+              <TotalRow label="Delivery" value={totals.deliveryChargeMinor} />
+            )}
+            {totals.roundingMinor !== 0n && (
+              <TotalRow label="Rounding" value={totals.roundingMinor} />
+            )}
+            <div className="mt-1 flex items-baseline justify-between">
+              <span className="text-2xl font-bold">Total</span>
+              <span className="text-3xl font-bold" data-testid="total">
+                Rs. {rs(totals.totalMinor)}
+              </span>
+            </div>
+            {order && (
+              <Button
+                variant="ghost"
+                size="touch"
+                className="text-destructive mt-2 w-full"
+                onClick={() => setModal({ kind: "void-order" })}
+              >
+                Void order
+              </Button>
+            )}
+          </div>
+        </section>
+
+        {/* Categories (middle) */}
+        <nav
+          aria-label="Menu categories"
+          className="bg-muted/40 flex gap-2 overflow-x-auto border-r p-3 lg:flex-col lg:overflow-y-auto"
+        >
+          {menu.categories.map((c) => {
+            const on = !q && (category ?? menu.categories[0]?.id) === c.id;
+            return (
+              <button
+                key={c.id}
+                type="button"
+                aria-current={on}
+                onClick={() => {
+                  setCategory(c.id);
+                  setSearch("");
+                }}
+                className={`min-h-14 shrink-0 rounded-lg border-2 px-3 text-left text-base font-bold ${
+                  on ? "bg-zinc-800 text-white" : "bg-background"
+                }`}
+              >
+                {c.name}
+              </button>
+            );
+          })}
+        </nav>
+
+        {/* Items and actions (right) */}
+        <section aria-label="Menu" className="flex min-h-0 flex-col">
+          <div className="p-3">
+            <label className="bg-background flex h-12 items-center gap-2 rounded-lg border-2 px-3">
+              <Search className="text-muted-foreground size-5" aria-hidden="true" />
+              <input
+                className="h-full flex-1 bg-transparent text-base outline-none"
+                placeholder='Search: type "kot" for Kottu…'
+                aria-label="Search the menu"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+            </label>
+          </div>
+          <div className="grid min-h-0 flex-1 auto-rows-min grid-cols-2 gap-3 overflow-y-auto p-3 pt-0 sm:grid-cols-3 xl:grid-cols-4">
+            {visible.map((i) => {
+              const off = i.soldOut || !i.available[type];
+              return (
+                <button
+                  key={i.id}
+                  type="button"
+                  disabled={off}
+                  onClick={() => tapItem(i)}
+                  className={`flex min-h-24 flex-col justify-between rounded-lg border-2 p-3 text-left transition-colors ${
+                    flash === i.id
+                      ? "border-green-600 bg-green-50 dark:bg-green-950"
+                      : "bg-background"
+                  } ${off ? "opacity-50" : "hover:border-zinc-400"}`}
+                >
+                  <span className="text-base leading-tight font-bold">{i.name}</span>
+                  <span
+                    className={off ? "text-destructive text-sm font-bold" : "text-muted-foreground"}
+                  >
+                    {i.soldOut
+                      ? "SOLD OUT"
+                      : !i.available[type]
+                        ? "Not for this order type"
+                        : rs(i.prices[type])}
+                  </span>
+                </button>
+              );
+            })}
+            {visible.length === 0 && (
+              <p className="text-muted-foreground col-span-full">Nothing found.</p>
+            )}
+          </div>
+
+          <div className="border-t p-3">
+            <p
+              role={notice?.kind === "error" ? "alert" : "status"}
+              className={`mb-2 min-h-6 font-medium ${notice?.kind === "error" ? "text-destructive" : "text-green-800 dark:text-green-400"}`}
+            >
+              {notice?.text}
+            </p>
+            <div className={`grid gap-3 ${canPay ? "grid-cols-[2fr_1fr]" : "grid-cols-1"}`}>
+              <Button
+                size="touch"
+                className="h-16 text-xl"
+                disabled={busy || drafts.length === 0}
+                onClick={() => void onSend()}
+              >
+                {busy
+                  ? "Sending…"
+                  : `Send to kitchen${drafts.length ? ` (${drafts.reduce((a, d) => a + d.qty, 0)})` : ""}`}
+              </Button>
+              {canPay && (
+                <Button
+                  size="touch"
+                  variant="outline"
+                  className="h-16 border-2 text-xl"
+                  disabled={busy || (drafts.length === 0 && (!order || totals.totalMinor === 0n))}
+                  onClick={() => void onPay()}
+                >
+                  Pay
+                </Button>
+              )}
+            </div>
+          </div>
+        </section>
+      </div>
+
+      {modal?.kind === "addons" && (
+        <AddonDialog
+          item={modal.item}
+          groups={modal.item.addonGroupIds.flatMap((id) =>
+            menu.addonGroups.filter((g) => g.id === id),
+          )}
+          basePriceMinor={BigInt(modal.item.prices[type])}
+          onAdd={(ids, names) => {
+            addItem(modal.item, ids, names);
+            setModal(null);
+          }}
+          onClose={() => setModal(null)}
+        />
+      )}
+      {modal?.kind === "details" && (
+        <DetailsDialog
+          initial={ctx}
+          areas={tablesQ.data?.areas ?? []}
+          menu={menu}
+          lockType={order !== null}
+          onOpenOrder={openOrder}
+          onSave={(next) => {
+            const then = modal.then;
+            setModal(null);
+            if (order) return;
+            applyContext(next);
+            if (then === "send") void send(next);
+            if (then === "pay")
+              void send(next).then((saved) => saved && setModal({ kind: "pay", order: saved }));
+          }}
+          onClose={() => setModal(null)}
+        />
+      )}
+      {modal?.kind === "orders" && (
+        <OpenOrdersDialog
+          orders={ordersQ.data?.orders ?? []}
+          onPick={openOrder}
+          onClose={() => setModal(null)}
+        />
+      )}
+      {modal?.kind === "pay" && (
+        <PaymentDialog
+          order={modal.order}
+          menu={menu}
+          onClose={() => setModal(null)}
+          onStale={(m) => void stale(m)}
+          onPaid={(receipt) => {
+            setModal({ kind: "receipt", receipt });
+            setNotice(null);
+            startNew();
+            refresh();
+          }}
+        />
+      )}
+      {modal?.kind === "receipt" && (
+        <ReceiptDialog receipt={modal.receipt} onClose={() => setModal(null)} />
+      )}
+      {modal?.kind === "void-line" && (
+        <VoidDialog
+          title={`Void ${modal.name}`}
+          reasons={menu.voidReasons}
+          onConfirm={(reason, made) => void voidLine(modal.lineId, reason, made)}
+          onClose={() => setModal(null)}
+        />
+      )}
+      {modal?.kind === "void-order" && order && (
+        <VoidDialog
+          title={`Void order ${order.number}`}
+          reasons={menu.voidReasons}
+          onConfirm={(reason, made) => void voidOrder(reason, made)}
+          onClose={() => setModal(null)}
+        />
+      )}
+      {approvalDialog}
+    </Shell>
+  );
+}
+
+function Shell({
+  children,
+  left,
+  onLock,
+}: {
+  children: React.ReactNode;
+  left?: React.ReactNode;
+  onLock: () => void;
+}) {
+  const { session } = useSession();
+  return (
+    <div className="flex h-dvh flex-col">
+      <header className="flex min-h-16 flex-wrap items-center justify-between gap-3 bg-zinc-800 px-4 py-2 text-white">
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="text-lg font-bold">{session.device.name}</span>
+          {left}
+        </div>
+        <div className="flex items-center gap-3">
+          <OnlinePill />
+          <span className="text-base">
+            <strong>{session.user.name}</strong> ·{" "}
+            {ROLE_LABEL[session.user.role] ?? session.user.role}
+          </span>
+          <Button size="touch" variant="secondary" onClick={onLock}>
+            <Lock aria-hidden="true" /> Lock
+          </Button>
+        </div>
+      </header>
+      {children}
+    </div>
+  );
+}
+
+function TotalRow({ label, value }: { label: string; value: bigint }) {
+  return (
+    <div className="flex justify-between text-base">
+      <span>{label}</span>
+      <span>{rs(value)}</span>
+    </div>
+  );
+}

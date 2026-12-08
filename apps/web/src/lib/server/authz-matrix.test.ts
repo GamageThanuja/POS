@@ -8,7 +8,6 @@ import {
   ROLES,
   type Role,
 } from "@pos/core/auth";
-import { SEED_OUTLET_ID } from "@pos/db/seed-data";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { freshLimits, TestClient } from "../../../test/client";
 import { ROUTES, type RouteSpec } from "./route-manifest";
@@ -86,14 +85,14 @@ describe("route manifest", () => {
 });
 
 describe.skipIf(!enabled)("authorization matrix (integration)", () => {
-  /** One paired terminal per role, each logged in. */
+  /** One enrolled terminal per role, each logged in. */
   const clients = {} as Record<Role, TestClient>;
 
   beforeAll(async () => {
     freshLimits();
     for (const role of ROLES) {
       const c = new TestClient();
-      await c.pair(SEED_OUTLET_ID, "terminal", PINS.manager, `Matrix ${role}`);
+      await c.enrol();
       const r = await c.login(PINS[role]);
       if (r.status !== 200) throw new Error(`${role} login: ${JSON.stringify(r.json)}`);
       clients[role] = c;
@@ -134,32 +133,6 @@ describe.skipIf(!enabled)("authorization matrix (integration)", () => {
       });
     }
   }
-
-  it("POST /api/devices/approve: only roles with device.approve can pair a device", async () => {
-    const results: Partial<Record<Role, number>> = {};
-    for (const role of ROLES) {
-      const c = new TestClient();
-      await c.call(
-        await handlerFor(ROUTES.find((r) => r.path === "/api/devices/register")!),
-        "/api/devices/register",
-        {
-          body: { outletId: SEED_OUTLET_ID, name: `Approver ${role}`, kind: "tablet" },
-        },
-      );
-      const r = await c.call(
-        await handlerFor(ROUTES.find((r) => r.path === "/api/devices/approve")!),
-        "/api/devices/approve",
-        {
-          body: { pin: PINS[role] },
-        },
-      );
-      results[role] = r.status;
-    }
-    const expected = Object.fromEntries(
-      ROLES.map((role) => [role, canApprove(DEFAULT_MATRIX, role, "device.approve") ? 200 : 401]),
-    );
-    expect(results).toEqual(expected);
-  });
 
   it("POST /api/approvals: for every permission needing approval, exactly the allowed approver roles can grant it", async () => {
     const approve = await handlerFor(ROUTES.find((r) => r.path === "/api/approvals")!);

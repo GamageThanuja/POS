@@ -30,6 +30,7 @@ Out of Phase 1 (design the data model and APIs so Phase 2 plugs in without rewri
   - `packages/contracts` – Zod schemas and TS types shared by web, realtime, worker and print agent.
   - `packages/ui` – shared touch-first components.
   - `packages/notifications` – SMS and email adapters used by the worker's outbox.
+  - `packages/security` – argon2id PIN hashing with a pepper and the HMAC lookup key.
   - `packages/config` – shared tsconfig/ESLint, env schema, pino logger.
 - **Database:** local **PostgreSQL 18** in Docker. No Supabase. Access is server-side only through Drizzle, with a **transaction** for every business operation.
 - **Auth:** the app's own sessions: PIN login on registered devices, argon2id PIN hashes plus an HMAC lookup key, httpOnly + Secure + SameSite=Strict DB-backed session cookies, CSRF protection on mutations.
@@ -52,8 +53,9 @@ pnpm dev                                       # web :3000, realtime :4000, work
 pnpm lint && pnpm typecheck && pnpm test       # required before every commit (ESLint is --max-warnings=0)
 pnpm format:check                              # CI runs it too
 pnpm db:test:up                                # disposable test DB on 127.0.0.1:54329 (needed by DB/realtime tests)
-pnpm test:e2e                                  # Playwright against pnpm dev
+pnpm test:e2e                                  # Playwright against pnpm dev (run pnpm db:migrate first after a new migration)
 pnpm db:generate                               # drizzle-kit migration from schema changes
+pnpm build                                     # CI also runs format:check, db:migrate, db:seed, build, then E2E
 pnpm db:reset -- --force                       # drop and re-create app schemas (dev only)
 pnpm cli help                                  # config CLI (menu import, users); needs --by owner/manager + PIN
 docker compose up -d --build --wait            # full stack at https://localhost (Caddy)
@@ -77,9 +79,10 @@ Integration tests (`packages/db`, `apps/web`, `apps/realtime`) run only when `TE
 - **Tenant isolation:** every table with `tenant_id` has a `tenant_isolation` policy on `app_tenant_id()` and is `FORCE`d (so seed and CLI must set the tenant too). Every business transaction must start with `select set_config('app.tenant_id', $tenant, true)`. `devices`, `sessions`, `print_agents` and `outlets` are RLS-enabled but not forced. Lookups made before the tenant is known go through `SECURITY DEFINER` resolvers owned by `pos_owner` (`auth_outlet_directory()`, `auth_device_tenant()`, `auth_session_tenant()`, migration `0006`), which return ids only. Composite `(tenant_id, id)` FKs stop references across tenants, because FK checks bypass RLS (migration `0005`).
 - **Migrations** (`packages/db/migrations`): tables come from `drizzle-kit generate` off `src/schema/*`. RLS, grants, triggers (journal balance, immutability, period lock, audit-log protection) and `pg_notify` are hand-written SQL migrations. Read the existing `00xx_*.sql` before adding integrity rules, because many are enforced in the database and not in TypeScript.
 - **Realtime:** DB triggers call `pg_notify('pos_events', …)`. `apps/realtime` `LISTEN`s and fans events out to Socket.IO rooms per outlet, station and device. Clients reconcile from server state after reconnecting.
-- **Auth (M2, `apps/web/src/lib/server/auth`):** a browser is first paired as a device (`pos_device` cookie, approved by a manager PIN), then users log in by PIN (`pos_session` cookie, bound to that device). Route handlers use `route()` from `lib/server/http.ts` (error envelope, same-origin JSON guard), `requireSession()` (CSRF on mutations) and `authorize()` (W18 matrix from `role_permissions`; consumes `X-Approval-Token` for manager approvals). Every new API route must be added to `lib/server/route-manifest.ts`, or the authorization-matrix test fails. Write audit rows with `writeAudit()` in the same transaction.
+- **Auth (M2, `apps/web/src/lib/server/auth`):** a browser gets a device first (`pos_device` cookie). Since POS1 it enrols itself as a terminal on the outlet's first counter (`POST /api/devices/enrol`, rate-limited per address); manager-approved pairing is deferred. Users then log in by PIN alone (`pos_session` cookie, bound to that device); there is no clock in. Route handlers use `route()` from `lib/server/http.ts` (error envelope, same-origin JSON guard), `requireSession()` (CSRF on mutations) and `authorize()` (W18 matrix from `role_permissions`; consumes `X-Approval-Token` for manager approvals). Every new API route must be added to `lib/server/route-manifest.ts`, or the authorization-matrix test fails. Write audit rows with `writeAudit()` in the same transaction.
+- **POS (POS1, `apps/web/src/lib/server/pos`, `apps/web/src/app/pos`):** order and payment services run in one tenant transaction per request and always reprice from the database (`resolveLines`, `orderTotals` with `@pos/core/pricing`). Orders lock with `lockOrder()` (version check, rule 15); idempotency comes from the client's `clientId` (orders, bills) and line ids. Route handlers call `sessionFor(req, permission)` first, so a role that W18 denies gets a 403 before the body is read; approval-gated actions then call `authorize()` with a binding that matches the screen's W6 payload exactly. Pass id arrays to SQL as `sql.param(ids)`; a bare array expands into `($1, $2)`.
 - **Background work:** `apps/worker` runs pg-boss jobs (notification outbox, timers, journal-posting retries). Request handlers enqueue and never call providers directly.
-- **Shared packages:** `@pos/contracts` holds the Zod wire schemas shared across apps and the print agent. `@pos/security` does argon2id PIN hashing with a pepper and an HMAC lookup key. `@pos/config` holds the env schema (`check:env`), the root `.env` loader, the pino logger with redaction, and shared tsconfig/ESLint.
+- **Shared packages:** `@pos/contracts` holds the Zod wire schemas shared across apps and the print agent. `@pos/config` holds the env schema (`check:env`), the root `.env` loader, the pino logger with redaction, and shared tsconfig/ESLint.
 - **Seed:** `packages/db/src/seeds` loads the demo outlet "My Restaurant" (dev PINs are in README). Tests rely on its fixed IDs (e.g. `SEED_TENANT_ID`) and on the wireframe fixtures: W5 totals in `packages/core/src/pricing/fixtures.ts`, W11 tender in `payment/tender.test.ts`.
 - **Infra:** Dockerfiles live in each app/package. Caddy and backup config are in `deploy/`. Never create a `docker/` directory: macOS is case-insensitive and the untracked `Docker/` folder would swallow it.
 
@@ -106,7 +109,7 @@ Integration tests (`packages/db`, `apps/web`, `apps/realtime`) run only when `TE
 
 - Work milestone by milestone from `TODO.md`; tick `[x]` items as they are done. Don't start the next milestone until the current one's **Definition of Done** passes.
 - Before each milestone, write `docs/plans/M<n>.md` (schema, endpoints, screens, tests, decisions). Then implement it.
-- Run `pnpm lint && pnpm typecheck && pnpm test` before every commit. Never commit failing code.
+- Run `pnpm lint && pnpm typecheck && pnpm test` (and `pnpm format:check`, which CI enforces) before every commit. Never commit failing code.
 - Small commits, Conventional Commits with requirement IDs, e.g. `feat(order): hold and fire courses [FR-ORD-08]`.
 - Write tests first for `packages/core` and posting rules.
 - No stubs, fake data paths or TODO comments that hide missing behaviour. Out-of-scope work is listed in the milestone summary.

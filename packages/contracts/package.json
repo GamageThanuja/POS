@@ -8,7 +8,8 @@
     ".": "./src/index.ts",
     "./auth": "./src/auth.ts",
     "./events": "./src/events.ts",
-    "./settings": "./src/settings.ts"
+    "./settings": "./src/settings.ts",
+    "./pos": "./src/pos.ts"
   },
   "scripts": {
     "lint": "eslint . --max-warnings=0",

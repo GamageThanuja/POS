@@ -13,6 +13,7 @@
     "./pricing": "./src/pricing/index.ts",
     "./payment": "./src/payment/tender.ts",
     "./cash": "./src/cash/shift.ts",
+    "./cash/day": "./src/cash/day.ts",
     "./reports": "./src/reports/sales-report.ts",
     "./reports/document": "./src/reports/document.ts",
     "./reports/p2-fixtures": "./src/reports/p2-fixtures.ts",
@@ -21,7 +22,8 @@
     "./numbering": "./src/numbering/index.ts",
     "./pricing/fixtures": "./src/pricing/fixtures.ts",
     "./menu": "./src/menu/import.ts",
-    "./canonical": "./src/canonical/canonical.ts"
+    "./canonical": "./src/canonical/canonical.ts",
+    "./order": "./src/order/index.ts"
   },
   "scripts": {
     "lint": "eslint . --max-warnings=0",

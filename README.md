@@ -5,7 +5,7 @@ A web-based restaurant point of sale for one outlet: live floor plan, orders, ki
 - Specification: [`docs/URS.md`](docs/URS.md). Requirement IDs such as `FR-ORD-05` are the source of truth.
 - Project rules: [`CLAUDE.md`](CLAUDE.md) · Build plan: [`docs/PROMPT_PHASE1.md`](docs/PROMPT_PHASE1.md) · Progress: [`TODO.md`](TODO.md) · History: [`docs/CHANGELOG.md`](docs/CHANGELOG.md)
 
-> Phase 1 is being built milestone by milestone. M0–M1 deliver the stack, the full data model, the seed and the domain engine. M2 adds device pairing, PIN login, clock in/out and manager approvals. The order screens arrive from M4 onwards.
+> Phase 1 is being built milestone by milestone. M0–M1 deliver the stack, the full data model, the seed and the domain engine. M2 adds PIN login and manager approvals. POS1 (owner request) simplifies start-up to the PIN alone and adds a working POS: order, send to the kitchen, pay, receipt. See [`docs/plans/POS1.md`](docs/plans/POS1.md).
 
 ## Quick start
 
@@ -15,10 +15,15 @@ Requires Docker (Desktop or Engine with Compose v2) and Node.js 22+ for the setu
 git clone https://github.com/GamageThanuja/POS.git && cd POS
 node scripts/setup-env.mjs          # or: pnpm setup:env — creates .env with fresh secrets
 docker compose up -d --build --wait
-open https://localhost              # pair this browser, then log in; /status shows system health
+open https://localhost              # enter a PIN and you are in the POS; /status shows system health
 ```
 
-The first visit from any browser shows **Register this device**. Give it a name and choose what it is: a cashier terminal (pick its counter), a waiter tablet or phone, or a kitchen screen (pick its station). A manager then approves it with their PIN (dev: `2222`). After that the browser shows the PIN screen (W1).
+Every browser opens on the **PIN screen**. The PIN says who you are and what you may do (owner, manager, cashier, waiter); there is no clock in and no device pairing for now. A new browser registers itself as the next terminal on Counter 1 when the first PIN is entered. Then:
+
+- **Order:** tap items (items with add-ons open a picker), change quantities or add a note, then **Send to kitchen**. _Type & customer_ switches between takeaway (a name), dine-in (a table) and delivery (name, phone, address).
+- **Open orders:** pick up a running order on any terminal to add another round.
+- **Pay** (cashier, manager, owner): cash with quick keys and change, card (last 4 digits), LankaQR or bank transfer (reference), several methods on one bill. The receipt can be printed from the browser.
+- **Void** a sent line or the whole order with a reason; a cashier or waiter needs a manager PIN.
 
 `localhost` uses a certificate from Caddy's own CA, so the browser will warn until you trust it:
 

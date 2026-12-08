@@ -1,5 +1,44 @@
 # Changelog
 
+## POS1: Simple POS, PIN to payment (2026-12-08)
+
+The owner asked for a simpler start-up and a working POS before M3 continues (`docs/plans/POS1.md`).
+
+### Built
+
+- **PIN only.** `/login` shows the PIN pad and Log in, nothing else. The PIN identifies the user and role, and Log in goes straight to the POS. Clock in/out is removed (the route, the screen and the contracts; `clock_events` stays for later).
+- **No pairing.** `POST /api/devices/enrol` makes a browser an active terminal on the outlet's first counter, on its first PIN. This is rate-limited to 10 per address per 10 minutes, so dropping the cookie can't reset the PIN lockout. The pairing routes and the `/device` screen are removed.
+- **POS screen (`/`, W5 simplified):**
+  - category rail, search, item tiles, add-on picker, and a line editor (quantity, note, remove);
+  - live totals from the same `@pos/core` engine the server uses;
+  - takeaway, dine-in (table grid by area, guests) and delivery;
+  - **Send to kitchen** saves a round and creates one kitchen ticket per station, ready for the KDS;
+  - **Open orders**;
+  - **Void** a line or the order, with W6 approval;
+  - kitchen staff see a "nothing here yet" screen.
+- **Payment (W11):**
+  - Cash, Card (last 4 digits), LankaQR and Bank (reference), with several methods per bill.
+  - Exact and +1,000/+2,000/+5,000 keys come from settings, and the change is computed with `settle()`.
+  - One transaction writes the final bill `A-000001` (per register, never reused), its lines and taxes, the payments, the order closure, the freed table and the audit rows. A retry with the same `clientId` returns the same bill.
+- **Receipt:** shown on screen and printable at 80 mm from the browser.
+- **API:** `GET /api/pos/menu`, `GET /api/pos/tables`, `GET|POST /api/orders`, `GET /api/orders/[id]`, and `POST /api/orders/[id]/lines|void-line|void|pay`, all in the route manifest and the authorization matrix.
+- **Core:** `@pos/core/order` (`validateAddons`, `unitPrice`, `quantityToMilli`), tests first, at 100% coverage.
+
+### How to test
+
+- `pnpm db:migrate` (applies 0008/0009), then `pnpm dev`. Open http://localhost:3000 and enter `3333` (cashier), `4444` (waiter, cannot pay) or `2222` (manager).
+- `pnpm test`: the web suite includes `lib/server/pos/pos.test.ts`. It covers takeaway and dine-in totals (service charge, VAT, Rs. 1 rounding), change, card plus cash, idempotent create, round and pay, stale versions, add-on rules, sold out, voids with approval, and the waiter refused at payment.
+- `pnpm test:e2e`: `e2e/auth.spec.ts` (PIN, roles, lockout, idle lock) and `e2e/pos.spec.ts` (takeaway cash, dine-in add-ons with two rounds and card plus cash, waiter void with manager PIN).
+
+### Known gaps (by owner decision or next milestones)
+
+- **Shifts, X/Z and posting:** the M3 services are parked in `git stash`. Bills have no shift, and the business day opens on the first order and is never closed, because closing it is the Z report's job.
+- **Ordering:** combos, open items, price overrides, discounts, splits and pre-bills, course hold and fire, and seats.
+- **Tables:** table transfer and merge, and the floor-plan view.
+- **Other screens and modes:** the KDS screen, print-agent printing, offline mode, refunds and reopen, tips, and customer-account payments.
+- **Devices:** pairing and per-device kinds (every enrolled device is a terminal on Counter 1, so all terminals share bill prefix `A`).
+- **Live updates:** open orders and tables refresh every 15 s rather than over the realtime socket.
+
 ## M2: Auth and devices (2026-12-08)
 
 ### Built

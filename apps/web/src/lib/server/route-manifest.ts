@@ -5,16 +5,16 @@ import type { Permission } from "@pos/core/auth";
  * authorization-matrix test fails when a route file has no entry here, and
  * checks each entry against every role. Add new routes as they are built.
  *
- * - public: anyone (health, the pairing directory)
- * - device: a paired device cookie, no session (PIN pad actions)
- * - session: a logged-in user on a paired device
+ * - public: anyone (health, device enrolment)
+ * - device: a device cookie, no session (PIN pad actions)
+ * - session: a logged-in user on an enrolled device
  * - permission: the session user's role must allow it (or get approval)
  * - approverPermission: the PIN typed in must belong to a role allowed to do it
  */
 export interface RouteSpec {
   path: string;
   method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
-  auth: "public" | "pairing" | "device" | "session";
+  auth: "public" | "device" | "session";
   permission?: Permission;
   approverPermission?: Permission | "any";
 }
@@ -22,18 +22,29 @@ export interface RouteSpec {
 export const ROUTES: RouteSpec[] = [
   { path: "/api/health", method: "GET", auth: "public" },
   { path: "/api/health/ready", method: "GET", auth: "public" },
-  { path: "/api/devices/outlets", method: "GET", auth: "public" },
-  { path: "/api/devices/register", method: "POST", auth: "public" },
-  { path: "/api/devices/me", method: "GET", auth: "pairing" },
-  {
-    path: "/api/devices/approve",
-    method: "POST",
-    auth: "pairing",
-    approverPermission: "device.approve",
-  },
+  { path: "/api/devices/enrol", method: "POST", auth: "public" },
   { path: "/api/auth/login", method: "POST", auth: "device" },
-  { path: "/api/clock", method: "POST", auth: "device" },
   { path: "/api/auth/session", method: "GET", auth: "session" },
   { path: "/api/auth/logout", method: "POST", auth: "session" },
   { path: "/api/approvals", method: "POST", auth: "session", approverPermission: "any" },
+  // POS1 order and payment (docs/plans/POS1.md §3).
+  { path: "/api/pos/menu", method: "GET", auth: "session" },
+  { path: "/api/pos/tables", method: "GET", auth: "session" },
+  { path: "/api/orders", method: "GET", auth: "session" },
+  { path: "/api/orders", method: "POST", auth: "session", permission: "order.take" },
+  { path: "/api/orders/[id]", method: "GET", auth: "session" },
+  { path: "/api/orders/[id]/lines", method: "POST", auth: "session", permission: "order.take" },
+  {
+    path: "/api/orders/[id]/void-line",
+    method: "POST",
+    auth: "session",
+    permission: "order.void_line",
+  },
+  {
+    path: "/api/orders/[id]/void",
+    method: "POST",
+    auth: "session",
+    permission: "order.void_order",
+  },
+  { path: "/api/orders/[id]/pay", method: "POST", auth: "session", permission: "payment.take" },
 ];

@@ -1,54 +1,54 @@
 import { sql } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import { pageDevice, pageSession } from "@/lib/server/auth/page";
+import { getDb } from "@/lib/server/db";
 import { inTenant } from "@/lib/server/tenant";
 import { LoginScreen } from "./login-screen";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Enter your PIN" };
 
-const KIND_LABEL = {
-  terminal: "Terminal",
-  tablet: "Tablet",
-  phone: "Phone",
-  kds: "Kitchen screen",
-} as const;
-
-/** W1 · Login and clock in (FR-USR-01, -02, -07). */
+/**
+ * W1 · PIN login (FR-USR-01). POS1 (owner, 2026-12-08): the PIN is the only
+ * start-up step; no pairing and no clock in. A browser without a device is
+ * enrolled when the first PIN is entered (docs/plans/POS1.md §1).
+ */
 export default async function LoginPage() {
-  const device = await pageDevice();
-  if (!device || device.status !== "active") redirect("/device");
   if (await pageSession()) redirect("/");
+  const device = await pageDevice();
+  const active = device?.status === "active" ? device : null;
 
-  const info = await inTenant(device.tenantId, async (tx) => {
-    const [reg] = device.registerId
-      ? await tx.execute<{ name: string }>(
-          sql`select name from registers where id = ${device.registerId}`,
-        )
-      : [];
-    const [shift] = device.registerId
-      ? await tx.execute<{ cashier: string }>(sql`
-          select u.name as cashier from shifts s join users u on u.id = s.cashier_id
-          where s.register_id = ${device.registerId} and s.status = 'open' limit 1`)
-      : [];
-    return { register: reg?.name ?? null, shiftCashier: shift?.cashier ?? null };
-  });
+  if (!active) {
+    const [outlet] = await getDb().db.execute<{ name: string }>(
+      sql`select name from auth_outlet_directory() limit 1`,
+    );
+    return (
+      <LoginScreen
+        outletName={outlet?.name ?? "Restaurant POS"}
+        footer="New terminal"
+        enrolled={false}
+        lockedUntil={null}
+      />
+    );
+  }
 
-  const where = info.register ?? device.name;
-  const footer = [
-    `${KIND_LABEL[device.kind]}: ${where}`,
-    ...(device.registerId
-      ? [info.shiftCashier ? `Shift open: ${info.shiftCashier}` : "No shift open"]
-      : []),
-  ].join(" · ");
+  const register = active.registerId
+    ? await inTenant(active.tenantId, async (tx) => {
+        const [r] = await tx.execute<{ name: string }>(
+          sql`select name from registers where id = ${active.registerId}`,
+        );
+        return r?.name ?? null;
+      })
+    : null;
 
   return (
     <LoginScreen
-      outletName={device.outletName}
-      footer={footer}
+      outletName={active.outletName}
+      footer={register ? `${active.name} · ${register}` : active.name}
+      enrolled
       lockedUntil={
-        device.lockedUntil && device.lockedUntil > new Date()
-          ? device.lockedUntil.toISOString()
+        active.lockedUntil && active.lockedUntil > new Date()
+          ? active.lockedUntil.toISOString()
           : null
       }
     />

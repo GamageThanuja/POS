@@ -6,5 +6,5 @@ export const dynamic = "force-dynamic";
 
 /** The signed-in user on this device, the CSRF token for mutations and the idle lock (FR-USR-02). */
 export const GET = route("auth.session", async (req) =>
-  json(await toSessionInfo(await requireSession(req))),
+  json(toSessionInfo(await requireSession(req))),
 );

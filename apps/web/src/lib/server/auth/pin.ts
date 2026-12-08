@@ -12,8 +12,8 @@ import type { DeviceCtx } from "./device";
 
 /**
  * PIN checks with the per-device lockout (FR-USR-01, NFR-06; docs/plans/M2.md,
- * review fixes 1–3). Every PIN typed on a device (login, clock, manager
- * approval, pairing) counts:
+ * review fixes 1–3). Every PIN typed on a device (login, manager approval)
+ * counts:
  *
  * - An attempt is *reserved* (counter + 1) atomically before the slow argon2
  *   verify, so parallel guesses can't all pass a "not locked" check.
@@ -32,16 +32,14 @@ export interface PinUser {
   mustChangePin: boolean;
 }
 
-export type PinPurpose = "login" | "clock" | "approval" | "pairing";
+export type PinPurpose = "login" | "approval";
 
 /** Failures older than this no longer count towards the lockout. */
 export const FAILURE_WINDOW_SECONDS = 15 * 60;
 
 const FAILED_ACTION: Record<PinPurpose, string> = {
   login: "auth.login_failed",
-  clock: "clock.failed",
   approval: "approval.refused",
-  pairing: "device.approve_failed",
 };
 
 /** The device fields a PIN check needs (a session's device works too). */

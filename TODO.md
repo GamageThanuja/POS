@@ -5,7 +5,8 @@ Tick `[x]` when an item is done and tested. Each milestone ends with its **Defin
 
 ## Next steps
 
-- M2 approved. M3 (shifts and cash) in progress: plan in `docs/plans/M3.md`.
+- 2026-12-08 · Owner request **POS1** done: PIN-only start-up (no pairing, no clock in) and a working POS (order → send → pay → receipt). Plan: `docs/plans/POS1.md`. Waiting for owner review.
+- M3 (shifts and cash) is **parked** by owner decision ("no shifts for now"): services in `git stash` "M3 shifts/cash services WIP"; schema migrations 0008/0009 are kept. The owner picks what comes next (gaps are listed in the POS1 changelog).
 - Owner action: add the Chrome DevTools MCP server (see M0 below).
 
 ## Owner decisions
@@ -56,7 +57,18 @@ Tick `[x]` when an item is done and tested. Each milestone ends with its **Defin
 - [x] Audit log writer (FR-RPT-02, -03)
 - [x] Tests incl. authorization matrix scaffold
 
-## M3 — Shifts and cash (URS §12, §17; W2, W12, P2)
+## POS1 — Simple POS (owner request 2026-12-08; docs/plans/POS1.md)
+
+- [x] PIN screen is the only start-up step; role from the PIN; clock in/out removed
+- [x] No device pairing: a browser enrols as a terminal on the first counter (rate-limited)
+- [x] Menu with prices per order type, add-ons with min/max/required (FR-ORD-04), sold out (FR-ORD-10)
+- [x] Takeaway, dine-in (table + guests), delivery (charge from settings); rounds sent to the kitchen with tickets per station (FR-ORD-03)
+- [x] Open orders across terminals; optimistic locking "changed by X" (rule 15)
+- [x] Void line / void order with reason, "made?" and W6 approval (FR-VOID-01, -02)
+- [x] Payment: several methods, cash change, card last 4, references; final bill per register; idempotent (FR-BIL-05..-08, -13)
+- [x] On-screen receipt with browser print
+
+## M3 — Shifts and cash (URS §12, §17; W2, W12, P2) · PARKED (owner: no shifts for now)
 
 - [ ] Business day; open shift with float count by denomination (FR-CSH-01, -02)
 - [ ] Drops, payouts (category), pay-ins with slips; drawer limit warning (FR-CSH-03, -04, -05)

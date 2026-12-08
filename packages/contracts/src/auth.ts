@@ -20,8 +20,7 @@ export type DeviceKind = (typeof deviceKinds)[number];
 export const apiErrorCodes = [
   "bad_request",
   "unauthenticated", // no or expired session
-  "device_unknown", // no or revoked device: pair it (/device)
-  "device_pending",
+  "device_unknown", // no or revoked device: enrol it again
   "forbidden",
   "approval_required", // FR-USR-05: open the approval pop-up (W6)
   "approval_invalid", // used, expired or for another action
@@ -54,37 +53,15 @@ export type ApiError = z.infer<typeof apiErrorSchema>["error"];
 
 // ── Devices ────────────────────────────────────────────────────────────────
 
-export const outletDirectorySchema = z.object({
-  outlets: z.array(z.object({ id: uuid, code: z.string(), name: z.string() })),
-});
-
-export const deviceRegisterSchema = z.object({
-  outletId: uuid,
-  name: z.string().trim().min(1).max(40),
-  kind: z.enum(deviceKinds),
-});
-
-export const deviceApproveSchema = z.object({
-  registerId: uuid.optional(),
-  stationId: uuid.optional(),
-  pin: pinSchema,
-});
-
-export const deviceInfoSchema = z.object({
-  id: uuid,
-  name: z.string(),
-  kind: z.enum(deviceKinds),
-  status: z.enum(["pending", "active"]),
+/**
+ * POS1 (owner, 2026-12-08): no pairing for now. A browser enrols itself as an
+ * active terminal on the outlet's first counter (docs/plans/POS1.md §1).
+ */
+export const enrolResultSchema = z.object({
+  device: z.object({ id: uuid, name: z.string(), kind: z.enum(deviceKinds) }),
   outlet: z.object({ id: uuid, name: z.string() }),
-  register: z.object({ id: uuid, name: z.string() }).nullable(),
-  station: z.object({ id: uuid, name: z.string() }).nullable(),
-  /** Pending only: choices for step 2 of pairing. */
-  registers: z.array(z.object({ id: uuid, name: z.string() })).optional(),
-  stations: z.array(z.object({ id: uuid, name: z.string() })).optional(),
-  pairingExpiresAt: z.string().nullable(),
-  lockedUntil: z.string().nullable(),
 });
-export type DeviceInfo = z.infer<typeof deviceInfoSchema>;
+export type EnrolResult = z.infer<typeof enrolResultSchema>;
 
 // ── Login and session ──────────────────────────────────────────────────────
 
@@ -103,18 +80,8 @@ export const sessionInfoSchema = z.object({
   csrfToken: z.string(),
   /** FR-USR-02. null: this device never idle-locks (KDS). */
   idleLockSeconds: z.number().int().positive().nullable(),
-  clockedInAt: z.string().nullable(),
 });
 export type SessionInfo = z.infer<typeof sessionInfoSchema>;
-
-// ── Clock in / out (FR-USR-07) ─────────────────────────────────────────────
-
-export const clockSchema = z.object({ pin: pinSchema, kind: z.enum(["in", "out"]) });
-export const clockResultSchema = z.object({
-  user: z.object({ name: z.string() }),
-  kind: z.enum(["in", "out"]),
-  at: z.string(),
-});
 
 // ── Manager approvals (FR-USR-05, -06; W6) ─────────────────────────────────
 

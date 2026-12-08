@@ -1,14 +1,13 @@
 import { APPROVAL_HEADER, CSRF_HEADER, DEVICE_COOKIE, SESSION_COOKIE } from "@pos/contracts/auth";
-import { POST as approveDevice } from "@/app/api/devices/approve/route";
-import { GET as me } from "@/app/api/devices/me/route";
-import { GET as outlets } from "@/app/api/devices/outlets/route";
-import { POST as register } from "@/app/api/devices/register/route";
+import { sql } from "drizzle-orm";
+import { POST as enrol } from "@/app/api/devices/enrol/route";
 import { POST as login } from "@/app/api/auth/login/route";
 import { POST as logout } from "@/app/api/auth/logout/route";
 import { GET as session } from "@/app/api/auth/session/route";
-import { POST as clock } from "@/app/api/clock/route";
 import { POST as approvals } from "@/app/api/approvals/route";
+import { deviceFromToken } from "@/lib/server/auth/device";
 import { resetRateLimits } from "@/lib/server/rate-limit";
+import { inTenant } from "@/lib/server/tenant";
 
 type Handler = (
   req: Request,
@@ -16,14 +15,10 @@ type Handler = (
 ) => Promise<Response>;
 
 export const routes = {
-  approveDevice,
-  me,
-  outlets,
-  register,
+  enrol,
   login,
   logout,
   session,
-  clock,
   approvals,
 };
 
@@ -91,24 +86,28 @@ export class TestClient {
     return this.cookies.get(SESSION_COOKIE);
   }
 
-  /** Pairs this client as a new device, approved by `approverPin`. */
-  async pair(
-    outletId: string,
-    kind: "terminal" | "tablet" | "kds" | "phone",
-    approverPin = "2222",
-    name = `Test ${kind}`,
-  ) {
-    const r = await this.call(register, "/api/devices/register", {
-      body: { outletId, name, kind },
-    });
-    if (r.status !== 201) throw new Error(`register: ${r.status} ${JSON.stringify(r.json)}`);
-    const info = await this.call(me, "/api/devices/me");
-    const body: Record<string, string> = { pin: approverPin };
-    if (kind === "terminal") body.registerId = info.json.registers[0].id;
-    if (kind === "kds") body.stationId = info.json.stations[0].id;
-    const a = await this.call(approveDevice, "/api/devices/approve", { body });
-    if (a.status !== 200) throw new Error(`approve: ${a.status} ${JSON.stringify(a.json)}`);
-    return info.json;
+  /** Enrols this client as a new terminal (POS1: no pairing). */
+  async enrol() {
+    const r = await this.call(enrol, "/api/devices/enrol", { body: {} });
+    if (r.status !== 201) throw new Error(`enrol: ${r.status} ${JSON.stringify(r.json)}`);
+    return r.json;
+  }
+
+  /**
+   * Turns this client's device into another kind (a kitchen screen on the
+   * first station, a tablet), as an administrator would until pairing returns.
+   */
+  async setKind(kind: "terminal" | "tablet" | "kds" | "phone") {
+    const d = await deviceFromToken(this.deviceToken);
+    if (!d) throw new Error("enrol first");
+    await inTenant(d.tenantId, (tx) =>
+      tx.execute(sql`
+        update devices set kind = ${kind},
+          register_id = case when ${kind} = 'terminal' then register_id end,
+          station_id = case when ${kind} = 'kds'
+            then (select id from stations where outlet_id = ${d.outletId} order by sort, code limit 1) end
+        where id = ${d.id}`),
+    );
   }
 
   async login(pin: string) {

@@ -93,3 +93,25 @@
     @apply bg-background text-foreground antialiased;
   }
 }
+
+/* The receipt prints on its own at 80 mm (browser print until the M7 print agent). */
+@media print {
+  @page {
+    size: 80mm auto;
+    margin: 4mm;
+  }
+  body * {
+    visibility: hidden;
+  }
+  .print-area,
+  .print-area * {
+    visibility: visible;
+  }
+  .print-area {
+    position: absolute;
+    inset: 0 auto auto 0;
+    width: 72mm;
+    border: 0;
+    padding: 0;
+  }
+}

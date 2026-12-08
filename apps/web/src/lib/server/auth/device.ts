@@ -7,7 +7,7 @@ import { getDb } from "../db";
 import { HttpError } from "../http";
 import { inTenant } from "../tenant";
 
-/** A registered (or pairing) device, resolved from its httpOnly cookie (NFR-06). */
+/** A registered device, resolved from its httpOnly cookie (NFR-06). */
 export interface DeviceCtx {
   id: string;
   tenantId: string;
@@ -69,16 +69,13 @@ export function deviceFromRequest(req: Request): Promise<DeviceCtx | null> {
   return deviceFromToken(readCookie(req, DEVICE_COOKIE));
 }
 
-/** The request's device, which must be paired (status active). */
+/**
+ * The request's device, which must be active. A browser without one enrols
+ * itself first (POST /api/devices/enrol; docs/plans/POS1.md §1).
+ */
 export async function requireActiveDevice(req: Request): Promise<DeviceCtx> {
   const device = await deviceFromRequest(req);
-  if (!device)
-    throw new HttpError(401, "device_unknown", "This device is not registered. Pair it first.");
-  if (device.status !== "active")
-    throw new HttpError(
-      401,
-      "device_pending",
-      "This device is waiting for a manager to approve it.",
-    );
+  if (!device || device.status !== "active")
+    throw new HttpError(401, "device_unknown", "This device is not set up. Reload the page.");
   return device;
 }

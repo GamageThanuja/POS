@@ -13,23 +13,21 @@ import { mmss, useCountdown } from "@/lib/use-countdown";
 type Step = "pin" | "new" | "confirm";
 type Message = { kind: "error" | "ok"; text: string } | null;
 
-const timeFmt = new Intl.DateTimeFormat("en-GB", {
-  timeZone: "Asia/Colombo",
-  hour: "2-digit",
-  minute: "2-digit",
-});
-
 /**
- * W1 · Login and clock in. Enter a PIN, then Log in, Clock in or Clock out.
- * A user whose PIN was set by a manager chooses their own first (decision 3).
+ * W1 · PIN login. The PIN says who you are and what you may do; Log in goes
+ * straight to the POS (docs/plans/POS1.md). A user whose PIN was set by a
+ * manager chooses their own first (M2 decision 3).
  */
 export function LoginScreen({
   outletName,
   footer,
+  enrolled: initiallyEnrolled,
   lockedUntil: initialLock,
 }: {
   outletName: string;
   footer: string;
+  /** false: this browser has no device yet; it is enrolled before the first login. */
+  enrolled: boolean;
   lockedUntil: string | null;
 }) {
   const router = useRouter();
@@ -40,6 +38,7 @@ export function LoginScreen({
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<Message>(null);
   const [until, setUntil] = useState<Date | null>(initialLock ? new Date(initialLock) : null);
+  const [enrolled, setEnrolled] = useState(initiallyEnrolled);
   const lockedFor = useCountdown(until);
   const disabled = busy || lockedFor > 0;
 
@@ -52,6 +51,10 @@ export function LoginScreen({
     setBusy(true);
     setMessage(null);
     try {
+      if (!enrolled) {
+        await api("/api/devices/enrol", { body: {} });
+        setEnrolled(true);
+      }
       await api("/api/auth/login", { body });
       router.replace("/");
       router.refresh();
@@ -64,29 +67,10 @@ export function LoginScreen({
         setStep("new");
         fail(e);
       } else {
+        if (e instanceof ApiClientError && e.code === "device_unknown") setEnrolled(false);
         if (step !== "pin") setStep("pin");
         fail(e);
       }
-    } finally {
-      setPin("");
-      setBusy(false);
-    }
-  };
-
-  const clock = async (kind: "in" | "out") => {
-    if (pin.length < 4) return setMessage({ kind: "error", text: "Enter your PIN first." });
-    setBusy(true);
-    setMessage(null);
-    try {
-      const r = await api<{ user: { name: string }; at: string }>("/api/clock", {
-        body: { pin, kind },
-      });
-      setMessage({
-        kind: "ok",
-        text: `${r.user.name} clocked ${kind} at ${timeFmt.format(new Date(r.at))}.`,
-      });
-    } catch (e) {
-      fail(e);
     } finally {
       setPin("");
       setBusy(false);
@@ -158,29 +142,14 @@ export function LoginScreen({
           {lockedFor > 0 ? `Too many wrong PINs. Try again in ${mmss(lockedFor)}.` : message?.text}
         </p>
         {step === "pin" ? (
-          <div className="grid w-full max-w-xl grid-cols-3 gap-3">
-            <Button
-              variant="outline"
-              size="touch"
-              className="border-2"
-              disabled={disabled}
-              onClick={() => void clock("in")}
-            >
-              Clock in
-            </Button>
-            <Button
-              variant="outline"
-              size="touch"
-              className="border-2"
-              disabled={disabled}
-              onClick={() => void clock("out")}
-            >
-              Clock out
-            </Button>
-            <Button size="touch" disabled={disabled || pin.length < 4} onClick={submit}>
-              {busy ? "Checking…" : "Log in"}
-            </Button>
-          </div>
+          <Button
+            size="touch"
+            className="w-full max-w-sm"
+            disabled={disabled || pin.length < 4}
+            onClick={submit}
+          >
+            {busy ? "Checking…" : "Log in"}
+          </Button>
         ) : (
           <div className="grid w-full max-w-md grid-cols-2 gap-3">
             <Button
