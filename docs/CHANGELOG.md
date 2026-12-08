@@ -1,5 +1,36 @@
 # Changelog
 
+## M1: Data and core (2026-12-08)
+
+### Built
+
+- **Schema** (`packages/db/src/schema`, 71 tables): tenancy, devices, sessions, roles and limits, approvals, audit log; floor plan, table links, customers, reservations; menu, add-ons, combos, courses, price lists, effective-dated taxes and tax groups; business days, orders, rounds, lines, kitchen tickets, voids, discounts; bills, bill lines and taxes, payments (last 4 digits only), tips, refunds, shifts, denomination counts, cash movements, X/Z reports, number sequences and offline blocks, idempotency keys; print agents, printers, print jobs (dedupe), notification outbox, settings; chart of accounts, mappings, fiscal periods, journals. UUIDv7 keys, bigint money, CHECK constraints and FKs everywhere.
+- **Security migration:** RLS with a tenant policy on every table; append-only tables enforced by grant and trigger; journals must balance at commit and can't post into a locked period; gap-free `app_next_number()` and `app_reserve_numbers()`; `updated_at` triggers; realtime NOTIFY triggers sending ids only.
+- **`@pos/core`** (100% covered): totals engine (URS §9 order, owner tax rules, inclusive and exclusive taxes per tax group, exact line shares), bill splits (items with part quantities, equal, by seat; always exact), tendering and change, shift cash maths, X/shift/Z report figures (P2), day journal posting rules (URS §17 plus owner decisions), the W18 permission matrix, numbering and offline blocks, the menu import check (W16).
+- **`@pos/contracts`:** typed settings schemas. **`@pos/security`:** argon2id PINs and the per-outlet HMAC lookup key.
+- **Seed:** "My Restaurant", 2 registers, Kitchen and Bar, 3 areas with 22 tables, 66-item Sri Lankan menu with add-ons, 3 combos, Standard and Delivery price lists, 8 staff (dev PINs), payment methods, payout categories, printers, settings, placeholder chart of accounts. Idempotent.
+- **CLI:** `pnpm cli menu:template | menu:import [--dry-run] | user:list | user:add | user:reset-pin | user:deactivate`.
+
+### Owner decisions applied
+
+- VAT 18% placeholder; W5 fixture 11,552.00, W11 change 303.00 (2026-12-07).
+- Tips → Tips payable; delivery → Delivery income; rounding → Rounding; refunds reverse each part; refunds are a separate report line (2026-12-08).
+
+### How to test
+
+```bash
+pnpm db:test:up
+pnpm --filter @pos/core test        # 216 tests, 100% coverage
+pnpm --filter @pos/db test          # 39 integration tests on PostgreSQL 18
+pnpm db:migrate && pnpm db:seed     # twice: nothing changes the second time
+pnpm cli menu:template menu.xlsx && pnpm cli menu:import menu.xlsx --dry-run
+```
+
+### Known gaps
+
+- No screens or API routes yet (M2+). Realtime still refuses every socket until M2.
+- CLI commands for print agents (M7) and force-closing a shift (M3) come with those milestones.
+
 ## M0: Foundation, Phase 1 rework (2026-12-08)
 
 Supabase is replaced by a self-hosted Docker stack (see `docs/plans/M0.md` for the decisions).

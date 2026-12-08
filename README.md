@@ -5,7 +5,7 @@ A web-based restaurant point of sale for one outlet: live floor plan, orders, ki
 - Specification: [`docs/URS.md`](docs/URS.md). Requirement IDs such as `FR-ORD-05` are the source of truth.
 - Project rules: [`CLAUDE.md`](CLAUDE.md) · Build plan: [`docs/PROMPT_PHASE1.md`](docs/PROMPT_PHASE1.md) · Progress: [`TODO.md`](TODO.md) · History: [`docs/CHANGELOG.md`](docs/CHANGELOG.md)
 
-> Phase 1 is being built milestone by milestone. Up to M0, the stack runs and reports its health; the POS screens arrive from M2 onwards.
+> Phase 1 is being built milestone by milestone. M0–M1 deliver the stack, the full data model, the seed and the domain engine; the POS screens arrive from M2 onwards.
 
 ## Quick start
 
@@ -81,3 +81,33 @@ Integration tests (database, realtime) run when `TEST_DATABASE_URL` is set, whic
 ## Backups
 
 The `db-backup` service writes `backups/pos-YYYYMMDD-HHMMSS.dump` every night at 02:00 (Asia/Colombo) and keeps 30 days. To take one now: `docker compose exec db-backup sh /usr/local/bin/backup-loop.sh --now`. To restore: `scripts/restore.sh backups/<file>.dump`. Copy the `backups` folder off the server regularly.
+
+## Seed data and dev PINs
+
+`pnpm db:seed` (and the `migrate` container) loads a demo outlet "My Restaurant": 2 counters, Kitchen and Bar stations, 22 tables in 3 areas, a 66-item menu and placeholder taxes. **Replace "VAT 18% (PLACEHOLDER)" and the 10% service charge with your registered rates before go-live.**
+
+| Name                | Role              | Dev PIN |
+| ------------------- | ----------------- | ------- |
+| Ruwan Fernando      | Owner             | 1111    |
+| Kamal Perera        | Manager           | 2222    |
+| Kasun Jayawardena   | Cashier           | 3333    |
+| Thanuja             | Cashier           | 3434    |
+| Nimal Silva         | Waiter            | 4444    |
+| Tharindu Rathnayake | Waiter            | 4545    |
+| Dilini Wickrama     | Waiter (inactive) | 4646    |
+| Sunil Bandara       | Kitchen           | 5555    |
+
+Dev PINs are for development only. Reset them with `pnpm cli user:reset-pin` on a real installation.
+
+## Configuration CLI
+
+Until the Phase 2 back office exists, configuration uses `pnpm cli` (run `pnpm cli help`). Changes need an owner or manager name (`--by`) and their PIN, and every change is written to the audit log.
+
+```bash
+pnpm cli menu:template menu.xlsx                                 # W16 columns
+pnpm cli menu:import menu.xlsx --dry-run --errors errors.xlsx    # check every row, save nothing
+pnpm cli menu:import menu.xlsx --by "Kamal Perera"               # import only the valid rows
+pnpm cli user:add --name "Tharushi" --role waiter --by "Kamal Perera"
+pnpm cli user:reset-pin --name "Tharushi" --by "Kamal Perera"
+pnpm cli user:deactivate --name "Tharushi" --by "Kamal Perera"
+```

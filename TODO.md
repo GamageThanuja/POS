@@ -5,7 +5,7 @@ Tick `[x]` when an item is done and tested. Each milestone ends with its **Defin
 
 ## Next steps
 
-- M0 rework done on `phase-1-pos`, waiting for owner review. Next: M1 (write `docs/plans/M1.md` with the full schema; look at W1–W4, W5b, W5c, W6, W8 left, W9, W10 and W18 first).
+- M1 done on `phase-1-pos`, waiting for owner review. Next: M2 auth and devices (SECURITY DEFINER resolvers for device/session tokens, PIN login W1, approvals W6).
 - Owner action: add the Chrome DevTools MCP server (see M0 below).
 
 ## Owner decisions
@@ -13,6 +13,7 @@ Tick `[x]` when an item is done and tested. Each milestone ends with its **Defin
 - 2026-12-07 · Seed tax: one exclusive "VAT 18% (replace with the real registered rate)". W5 fixture → 8,900.00 + SC 890.00 + VAT 1,762.20 = **11,552.00**; W11 fixture → card 5,000.00 + cash 6,855.00 → change **303.00**.
 - 2026-12-07 · Tax base = subtotal − discounts + service charge, per tax per bill, half-up to the cent. Rs. 1 total rounding is a separate line posted to a Rounding account.
 - 2026-12-07 · Reuse the `milestone/M0` monorepo; replace Supabase per CLAUDE.md.
+- 2026-12-08 · Tips → Tips payable; delivery → Delivery income; Rs. 1 rounding → Rounding account; refunds reverse income, service charge, tax and rounding by share; refunds are a separate report line and reduce payments per method.
 - Printouts P1/P2 have no tax line: match their layout field for field and add a tax line when tax is configured (FR-CSH-11, FR-PRN-08). Sample figures in P2 and W12 differ from each other; only the layout is a fixture.
 
 ---
@@ -34,12 +35,13 @@ Tick `[x]` when an item is done and tested. Each milestone ends with its **Defin
 
 ## M1 — Data and core
 
-- [ ] `docs/plans/M1.md`: full schema design (prompt §5.1)
-- [ ] Drizzle schema + migrations for every Phase 1 table; UUIDv7, bigint money, audit columns, FKs, checks
-- [ ] RLS on `app.tenant_id`; app role without UPDATE/DELETE on `audit_log`
-- [ ] Seed (prompt §5.6): tenant, outlet, 3 areas / 22 tables, stations, printers, roles + limits (W18), one user per role with dev PINs, 60+ item Sri Lankan menu, add-ons, combos, 2 price lists, payment methods, quick cash, cash settings, KDS timers, placeholder taxes + service charge
-- [ ] `packages/core` at 100% coverage: totals engine, splits, change, shift maths, Z aggregation, posting rules, permission/limit checks
-- [ ] Tests: RLS tenant isolation, migration up from empty
+- [x] `docs/plans/M1.md`: full schema design (prompt §5.1)
+- [x] Drizzle schema + migrations for every Phase 1 table; UUIDv7, bigint money, audit columns, FKs, checks
+- [x] RLS on `app.tenant_id`; app role without UPDATE/DELETE on `audit_log`
+- [x] Seed (prompt §5.6): tenant, outlet, 3 areas / 22 tables, stations, printers, roles + limits (W18), one user per role with dev PINs, 60+ item Sri Lankan menu, add-ons, combos, 2 price lists, payment methods, quick cash, cash settings, KDS timers, placeholder taxes + service charge
+- [x] `packages/core` at 100% coverage: totals engine, splits, change, shift maths, Z aggregation, posting rules, permission/limit checks
+- [x] Tests: RLS tenant isolation, migration up from empty
+- [x] CLI: menu template/import with dry run (W16), user list/add/reset-pin/deactivate, audited (agent and shift commands in M7/M3)
 - **DoD:** as above.
 
 ## M2 — Auth and devices (URS §3; W1, W6)
