@@ -8,7 +8,17 @@
     ".": "./src/index.ts",
     "./money": "./src/money/index.ts",
     "./id": "./src/id/index.ts",
-    "./result": "./src/result/index.ts"
+    "./result": "./src/result/index.ts",
+    "./math": "./src/math/minor.ts",
+    "./pricing": "./src/pricing/index.ts",
+    "./payment": "./src/payment/tender.ts",
+    "./cash": "./src/cash/shift.ts",
+    "./reports": "./src/reports/sales-report.ts",
+    "./accounting": "./src/accounting/posting.ts",
+    "./auth": "./src/auth/permissions.ts",
+    "./numbering": "./src/numbering/index.ts",
+    "./pricing/fixtures": "./src/pricing/fixtures.ts",
+    "./menu": "./src/menu/import.ts"
   },
   "scripts": {
     "lint": "eslint . --max-warnings=0",
@@ -23,6 +33,7 @@
     "@types/node": "22.20.5",
     "@vitest/coverage-v8": "4.1.12",
     "eslint": "9.39.5",
+    "fast-check": "4.11.0",
     "typescript": "5.9.3",
     "vitest": "4.1.12"
   }
