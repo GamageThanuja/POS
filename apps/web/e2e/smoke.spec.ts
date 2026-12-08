@@ -18,7 +18,7 @@ test("status page renders without console errors", async ({ page }) => {
   page.on("console", (m) => {
     if (m.type() === "error" || m.type() === "warning") errors.push(m.text());
   });
-  await page.goto("/");
+  await page.goto("/status");
   await expect(page.getByRole("heading", { name: "Restaurant POS" })).toBeVisible();
   await expect(page.getByText("Database")).toBeVisible();
   expect(errors).toEqual([]);

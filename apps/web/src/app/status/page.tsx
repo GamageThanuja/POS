@@ -6,9 +6,11 @@ import { runCheck } from "@/lib/server/health";
 export const dynamic = "force-dynamic";
 
 /**
- * M0 system status. PIN login (W1) replaces this as the start screen in M2.
+ * System status for staff and support: database and realtime reachability.
  */
-export default async function Home() {
+export const metadata = { title: "System status" };
+
+export default async function StatusPage() {
   const [database, realtime] = await Promise.all([
     runCheck(() => getDb().db.execute(sql`select 1`)),
     runCheck(async () => {
