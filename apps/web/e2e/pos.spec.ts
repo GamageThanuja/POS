@@ -127,3 +127,47 @@ test("a waiter's void needs a manager PIN (W6)", async ({ page }) => {
   await expect(page.getByTestId("total")).toHaveText("Rs. 0.00");
   expect(problems).toEqual([]);
 });
+
+test("combo, open item and a bill discount within the cashier's limit (FR-ORD-05, -23, FR-PRM-03)", async ({
+  page,
+}) => {
+  const problems = watchConsole(page);
+  await loginWithPin(page, "3333");
+
+  await page.getByRole("button", { name: "Combos", exact: true }).click();
+  await tapItem(page, "Rice & Curry Lunch Combo");
+  const combo = page.getByRole("dialog");
+  await combo.getByRole("button", { name: /^Rice & Curry \(Fish\)/ }).click();
+  await combo.getByRole("button", { name: /^Coca-Cola/ }).click();
+  await combo.getByRole("button", { name: "Add · 2,100.00" }).click();
+  await expect(order(page).getByText("+ Rice & Curry (Fish) · + Coca-Cola 330ml")).toBeVisible();
+
+  await page.getByRole("button", { name: "Open item" }).click();
+  const open = page.getByRole("dialog");
+  await open.getByLabel("Name").fill("Corkage");
+  await open.getByLabel("Price (Rs.)").fill("500");
+  await open.getByRole("button", { name: "No ticket" }).click();
+  await open.getByRole("button", { name: "Add · 500.00" }).click();
+
+  await page.getByRole("button", { name: "Send to kitchen (2)" }).click();
+  await page.getByLabel("Customer name").fill("Combo test");
+  await page.getByRole("button", { name: "Done" }).click();
+  await expect(order(page).getByText("Round 1 · sent")).toBeVisible();
+  await expect(order(page).getByText("· Coca-Cola 330ml")).toBeVisible();
+
+  await page.getByRole("button", { name: "More" }).click();
+  await page.getByRole("button", { name: /^Bill discount/ }).click();
+  await page.getByRole("button", { name: "10%" }).click();
+  await page.getByRole("button", { name: "Regular customer" }).click();
+  await page.getByRole("button", { name: "Apply discount" }).click();
+  await expect(page.getByText("Discount 10% applied")).toBeVisible();
+  // 2,100 + 500 = 2,600; −260 = 2,340; VAT 18% = 421.20; 2,761.20 → 2,761.00.
+  await expect(page.getByTestId("total")).toHaveText("Rs. 2,761.00");
+
+  await page.getByRole("button", { name: "Pay", exact: true }).click();
+  await page.getByRole("button", { name: "Exact" }).click();
+  await page.getByRole("button", { name: "Complete payment" }).click();
+  await expect(page.getByRole("heading", { name: /^Paid · Bill/ })).toBeVisible();
+  await expect(page.locator(".print-area").getByText("Rice & Curry Lunch Combo")).toBeVisible();
+  expect(problems).toEqual([]);
+});

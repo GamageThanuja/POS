@@ -47,4 +47,23 @@ export const ROUTES: RouteSpec[] = [
     permission: "order.void_order",
   },
   { path: "/api/orders/[id]/pay", method: "POST", auth: "session", permission: "payment.take" },
+  // POS2 (docs/plans/POS2.md).
+  {
+    path: "/api/orders/[id]/discount",
+    method: "POST",
+    auth: "session",
+    permission: "order.discount",
+  },
+  {
+    path: "/api/orders/[id]/line-price",
+    method: "POST",
+    auth: "session",
+    permission: "order.price_change",
+  },
+  {
+    path: "/api/orders/[id]/price-list",
+    method: "POST",
+    auth: "session",
+    permission: "order.price_list",
+  },
 ];

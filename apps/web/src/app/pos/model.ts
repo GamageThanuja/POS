@@ -1,15 +1,25 @@
-import type { MenuItem, OrderType, OrderView, PosMenu } from "@pos/contracts/pos";
-import { computeTotals, type TotalsConfig, type TotalsResult } from "@pos/core/pricing";
+import type { MenuItem, OpenItemInput, OrderType, OrderView, PosMenu } from "@pos/contracts/pos";
+import {
+  computeTotals,
+  type Discount,
+  type TotalsConfig,
+  type TotalsResult,
+} from "@pos/core/pricing";
 import { quantityToMilli } from "@pos/core/order";
 
 /** Lines tapped in but not sent yet (W5 "NOT SENT"). Prices here are a preview; the server reprices. */
 export interface DraftLine {
   id: string;
-  itemId: string;
+  /** Null for an open item (FR-ORD-23). */
+  itemId: string | null;
   name: string;
   qty: number;
   addonOptionIds: string[];
+  /** Add-on names, or a combo's chosen parts, shown under the line. */
   addonNames: string[];
+  /** FR-ORD-05: the chosen item per combo group. */
+  comboItemIds: string[];
+  open?: OpenItemInput;
   unitPriceMinor: bigint;
   taxGroupId: string;
   note: string;
@@ -54,6 +64,29 @@ export function unitPriceFor(
   return BigInt(item.prices[type]) + extras;
 }
 
+/** A combo's price for the type plus the extras of its chosen parts (FR-ORD-05). */
+export function comboPriceFor(
+  menu: PosMenu,
+  item: MenuItem,
+  type: OrderType,
+  comboItemIds: readonly string[],
+): bigint {
+  const extras = (menu.combos[item.id] ?? [])
+    .flatMap((g) => g.choices)
+    .filter((c) => comboItemIds.includes(c.itemId))
+    .reduce((sum, c) => sum + BigInt(c.extraMinor), 0n);
+  return BigInt(item.prices[type]) + extras;
+}
+
+export function wireDiscount(
+  d: { kind: "percent" | "amount"; value: string } | null,
+): Discount | null {
+  if (!d) return null;
+  return d.kind === "percent"
+    ? { kind: "percent", percent: d.value }
+    : { kind: "amount", amountMinor: BigInt(d.value) };
+}
+
 export function deliveryChargeFor(menu: PosMenu, ctx: OrderContext): bigint {
   if (ctx.type !== "delivery") return 0n;
   if (menu.delivery.mode === "fixed") return BigInt(menu.delivery.chargeMinor);
@@ -75,6 +108,7 @@ export function previewTotals(
       qtyMilli: quantityToMilli(l.quantity),
       unitPriceMinor: BigInt(l.unitPriceMinor),
       taxGroupId: l.taxGroupId,
+      discount: wireDiscount(l.discount),
     }));
   const fresh = drafts.map((d) => ({
     id: d.id,
@@ -85,6 +119,7 @@ export function previewTotals(
   return computeTotals({
     orderType: order?.type ?? ctx.type,
     lines: [...sent, ...fresh],
+    billDiscount: wireDiscount(order?.billDiscount ?? null),
     deliveryChargeMinor: order
       ? BigInt(order.totals.deliveryChargeMinor)
       : deliveryChargeFor(menu, ctx),
@@ -99,6 +134,14 @@ export function missingDetails(ctx: OrderContext): string | null {
   if (ctx.type === "delivery" && (!ctx.customerPhone?.trim() || !ctx.deliveryAddress?.trim()))
     return "Enter the phone number and the address";
   return null;
+}
+
+/** "10%" or "Rs. 200.00" */
+export function discountLabel(
+  d: { kind: "percent" | "amount"; value: string },
+  rs: (m: bigint) => string,
+) {
+  return d.kind === "percent" ? `${d.value}%` : `Rs. ${rs(BigInt(d.value))}`;
 }
 
 export function contextFromOrder(o: OrderView): OrderContext {

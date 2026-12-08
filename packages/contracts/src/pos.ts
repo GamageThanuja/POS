@@ -43,6 +43,15 @@ export interface MenuItem {
   taxGroupId: string;
   soldOut: boolean;
   addonGroupIds: string[];
+  /** FR-ORD-05: a combo has a fixed price and choice groups (see PosMenu.combos). */
+  isCombo: boolean;
+}
+export interface ComboGroupInfo {
+  id: string;
+  name: string;
+  minChoices: number;
+  maxChoices: number;
+  choices: { itemId: string; name: string; extraMinor: string }[];
 }
 export interface MenuCategory {
   id: string;
@@ -82,6 +91,14 @@ export interface PosMenu {
     zones: { name: string; chargeMinor: string }[];
   };
   voidReasons: string[];
+  discountReasons: string[];
+  /** Combo choice groups by combo item id (FR-ORD-05). */
+  combos: Record<string, ComboGroupInfo[]>;
+  /** For open items (FR-ORD-23). */
+  stations: { id: string; name: string }[];
+  taxGroups: { id: string; name: string }[];
+  /** FR-PRM-01: lists that can be picked on an order. */
+  priceLists: { id: string; name: string }[];
 }
 
 // ── Tables (GET /api/pos/tables) ───────────────────────────────────────────
@@ -101,14 +118,31 @@ export interface PosArea {
 
 // ── Orders ─────────────────────────────────────────────────────────────────
 
-export const lineInputSchema = z.object({
-  /** Client-generated UUIDv7: a retried send never adds the line twice. */
-  id: uuid,
-  itemId: uuid,
-  quantity: quantityString,
-  addonOptionIds: z.array(uuid).max(20).default([]),
-  note: z.string().trim().max(140).optional(),
+/** FR-ORD-23: something not on the menu. Station null = no ticket. */
+export const openItemSchema = z.object({
+  name: z.string().trim().min(1).max(60),
+  priceMinor: minorString,
+  stationId: uuid.nullable(),
+  taxGroupId: uuid,
 });
+export type OpenItemInput = z.input<typeof openItemSchema>;
+
+export const lineInputSchema = z
+  .object({
+    /** Client-generated UUIDv7: a retried send never adds the line twice. */
+    id: uuid,
+    /** A menu item, or `open` for an open item. */
+    itemId: uuid.optional(),
+    open: openItemSchema.optional(),
+    quantity: quantityString,
+    addonOptionIds: z.array(uuid).max(20).default([]),
+    /** Combo: the chosen item per choice (FR-ORD-05). */
+    comboItemIds: z.array(uuid).max(12).default([]),
+    note: z.string().trim().max(140).optional(),
+  })
+  .refine((l) => (l.itemId === undefined) !== (l.open === undefined), {
+    message: "A line is either a menu item or an open item",
+  });
 export type LineInput = z.input<typeof lineInputSchema>;
 
 export const createOrderSchema = z
@@ -126,6 +160,7 @@ export const createOrderSchema = z
       .optional(),
     deliveryAddress: z.string().trim().min(3).max(200).optional(),
     deliveryZone: z.string().trim().max(60).optional(),
+    priceListId: uuid.optional(),
     lines: z.array(lineInputSchema).min(1).max(100),
   })
   .superRefine((v, ctx) => {
@@ -166,6 +201,43 @@ export const voidOrderSchema = z.object({
   made: z.boolean(),
 });
 
+export const discountValueSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("percent"),
+    value: z
+      .string()
+      .regex(/^\d{1,3}(\.\d{1,2})?$/)
+      .refine((v) => Number(v) > 0 && Number(v) <= 100, "between 0 and 100%"),
+  }),
+  z.object({
+    kind: z.literal("amount"),
+    value: minorString.refine((v) => v !== "0", "more than 0"),
+  }),
+]);
+
+/** FR-PRM-03: on a line (lineId) or the whole bill; `discount: null` removes it. */
+export const discountSchema = z.object({
+  version: z.number().int().positive(),
+  lineId: uuid.nullable(),
+  discount: discountValueSchema.nullable(),
+  reason: z.string().trim().min(1).max(80),
+});
+export type DiscountInput = z.input<typeof discountSchema>;
+
+/** FR-ORD-02: a line's price (needs order.price_change). */
+export const linePriceSchema = z.object({
+  version: z.number().int().positive(),
+  lineId: uuid,
+  unitPriceMinor: minorString,
+  reason: z.string().trim().min(1).max(80),
+});
+
+/** FR-PRM-01: pick a price list (null = the automatic one); lines are repriced. */
+export const priceListSchema = z.object({
+  version: z.number().int().positive(),
+  priceListId: uuid.nullable(),
+});
+
 export const tenderSchema = z.object({
   methodId: uuid,
   /** What the customer handed over with this method. */
@@ -199,11 +271,22 @@ export interface OrderLineView {
   note: string | null;
   status: "pending" | "held" | "sent" | "voided";
   roundNumber: number | null;
+  /** Combo components point to their combo line. */
+  parentLineId: string | null;
+  isOpenItem: boolean;
+  priceOverridden: boolean;
+  discount: { kind: "percent" | "amount"; value: string; reason: string } | null;
+  /** Line discount plus its share of the bill discount. */
+  discountMinor: string;
+  seat: number | null;
+  courseName: string | null;
 }
 
 export interface TotalsView {
   subtotalMinor: string;
   discountMinor: string;
+  lineDiscountMinor: string;
+  billDiscountMinor: string;
   serviceChargeMinor: string;
   taxes: { id: string; name: string; inclusive: boolean; amountMinor: string }[];
   exclusiveTaxMinor: string;
@@ -227,6 +310,8 @@ export interface OrderView {
   openedBy: string | null;
   lines: OrderLineView[];
   totals: TotalsView;
+  billDiscount: { kind: "percent" | "amount"; value: string; reason: string } | null;
+  priceList: { id: string; name: string } | null;
 }
 
 export interface OpenOrderSummary {

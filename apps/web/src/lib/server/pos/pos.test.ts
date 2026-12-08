@@ -83,9 +83,11 @@ describe.skipIf(!enabled)("POS1 orders and payment (integration)", () => {
   });
   beforeEach(() => freshLimits());
 
-  it("serves the menu without combos, with prices per order type and only offline-safe payment methods", () => {
-    expect(menu.items.some((i) => i.code === "CB01")).toBe(false);
-    expect(menu.categories.map((c) => c.name)).not.toContain("Combos");
+  it("serves the menu with combos, prices per order type and only offline-safe payment methods", () => {
+    expect(item("CB01").isCombo).toBe(true);
+    expect(menu.combos[item("CB01").id]!.map((g) => g.name)).toEqual(["Main", "Drink"]);
+    expect(menu.discountReasons).toContain("Staff meal");
+    expect(menu.priceLists.map((p) => p.name)).toEqual(["Standard", "Delivery"]);
     expect(item("MN01").prices.takeaway).toBe("190000");
     expect(Number(item("MN01").prices.delivery)).toBeGreaterThan(190_000);
     expect(item("RC04").soldOut).toBe(true);
@@ -237,7 +239,7 @@ describe.skipIf(!enabled)("POS1 orders and payment (integration)", () => {
     });
   });
 
-  it("refuses sold-out items, combos and unknown items", async () => {
+  it("refuses sold-out items, combos without their choices and unknown items", async () => {
     const sold = await create(cashier, {
       type: "takeaway",
       customerName: "D",

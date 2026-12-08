@@ -2,6 +2,7 @@
 
 import type {
   MenuItem,
+  OpenItemInput,
   OpenOrderSummary,
   OrderView,
   PosArea,
@@ -9,9 +10,10 @@ import type {
   ReceiptView,
 } from "@pos/contracts/pos";
 import { newId } from "@pos/core/id";
+import { discountPercent } from "@pos/core/order";
 import { Button } from "@pos/ui/components/button";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ListOrdered, Lock, Minus, Plus, Search, Trash2 } from "lucide-react";
+import { Ellipsis, ListOrdered, Lock, Minus, Plus, Search, Trash2 } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { ApprovalCancelled, useApproval } from "@/components/approval";
 import { OnlinePill } from "@/components/online-pill";
@@ -21,7 +23,9 @@ import { hhmm, rs } from "@/lib/format";
 import { AddonDialog } from "./addon-dialog";
 import { DetailsDialog } from "./details-dialog";
 import {
+  comboPriceFor,
   contextFromOrder,
+  discountLabel,
   missingDetails,
   previewTotals,
   TYPE_LABEL,
@@ -30,6 +34,14 @@ import {
   type OrderContext,
 } from "./model";
 import { OpenOrdersDialog } from "./open-orders-dialog";
+import {
+  ComboDialog,
+  DiscountDialog,
+  MoreDialog,
+  OpenItemDialog,
+  PriceDialog,
+  PriceListDialog,
+} from "./order-dialogs";
 import { PaymentDialog } from "./payment-dialog";
 import { ReceiptDialog } from "./receipt-dialog";
 import { VoidDialog } from "./void-dialog";
@@ -51,6 +63,12 @@ type Modal =
   | { kind: "receipt"; receipt: ReceiptView }
   | { kind: "void-line"; lineId: string; name: string }
   | { kind: "void-order" }
+  | { kind: "combo"; item: MenuItem }
+  | { kind: "open-item" }
+  | { kind: "discount"; lineId: string | null }
+  | { kind: "price"; lineId: string }
+  | { kind: "price-list" }
+  | { kind: "more" }
   | null;
 
 const NEW_ORDER: OrderContext = { type: "takeaway" };
@@ -89,6 +107,7 @@ export function PosScreen() {
   const [ctx, setCtx] = useState<OrderContext>(NEW_ORDER);
   const [drafts, setDrafts] = useState<DraftLine[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
+  const [selectedSent, setSelectedSent] = useState<string | null>(null);
   const [category, setCategory] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [modal, setModal] = useState<Modal>(null);
@@ -177,13 +196,24 @@ export function PosScreen() {
 
   // ── Lines ────────────────────────────────────────────────────────────────
 
-  const addItem = (item: MenuItem, addonOptionIds: string[] = [], addonNames: string[] = []) => {
-    const unit = unitPriceFor(menu, item, type, addonOptionIds);
+  const addItem = (
+    item: MenuItem,
+    addonOptionIds: string[] = [],
+    addonNames: string[] = [],
+    comboItemIds: string[] = [],
+  ) => {
+    const unit = item.isCombo
+      ? comboPriceFor(menu, item, type, comboItemIds)
+      : unitPriceFor(menu, item, type, addonOptionIds);
     setFlash(item.id);
     setTimeout(() => setFlash((f) => (f === item.id ? null : f)), 250);
     setDrafts((ds) => {
       const same = ds.find(
-        (d) => d.itemId === item.id && d.addonOptionIds.join() === addonOptionIds.join() && !d.note,
+        (d) =>
+          d.itemId === item.id &&
+          d.addonOptionIds.join() === addonOptionIds.join() &&
+          d.comboItemIds.join() === comboItemIds.join() &&
+          !d.note,
       );
       if (same) {
         setSelected(same.id);
@@ -196,6 +226,7 @@ export function PosScreen() {
         qty: 1,
         addonOptionIds,
         addonNames,
+        comboItemIds,
         unitPriceMinor: unit,
         taxGroupId: item.taxGroupId,
         note: "",
@@ -205,10 +236,29 @@ export function PosScreen() {
     });
   };
 
+  const addOpenItem = (open: OpenItemInput, qty: number, note: string) => {
+    const line: DraftLine = {
+      id: newId(),
+      itemId: null,
+      name: open.name,
+      qty,
+      addonOptionIds: [],
+      addonNames: [],
+      comboItemIds: [],
+      open,
+      unitPriceMinor: BigInt(open.priceMinor),
+      taxGroupId: open.taxGroupId,
+      note,
+    };
+    setDrafts((ds) => [...ds, line]);
+    setSelected(line.id);
+  };
+
   const tapItem = (item: MenuItem) => {
     setNotice(null);
     if (item.soldOut || !item.available[type]) return;
-    if (item.addonGroupIds.length > 0) setModal({ kind: "addons", item });
+    if (item.isCombo) setModal({ kind: "combo", item });
+    else if (item.addonGroupIds.length > 0) setModal({ kind: "addons", item });
     else addItem(item);
   };
 
@@ -225,10 +275,13 @@ export function PosScreen() {
     if (next.type !== ctx.type) {
       setDrafts((ds) =>
         ds.flatMap((d) => {
+          if (d.open) return [d];
           const item = menu.items.find((i) => i.id === d.itemId);
-          return item
-            ? [{ ...d, unitPriceMinor: unitPriceFor(menu, item, next.type, d.addonOptionIds) }]
-            : [];
+          if (!item) return [];
+          const unitPriceMinor = item.isCombo
+            ? comboPriceFor(menu, item, next.type, d.comboItemIds)
+            : unitPriceFor(menu, item, next.type, d.addonOptionIds);
+          return [{ ...d, unitPriceMinor }];
         }),
       );
     }
@@ -239,11 +292,29 @@ export function PosScreen() {
   const wireLines = () =>
     drafts.map((d) => ({
       id: d.id,
-      itemId: d.itemId,
+      ...(d.open ? { open: d.open } : { itemId: d.itemId! }),
       quantity: String(d.qty),
       addonOptionIds: d.addonOptionIds,
+      comboItemIds: d.comboItemIds,
       ...(d.note.trim() ? { note: d.note.trim() } : {}),
     }));
+
+  /** FR-ORD-23: open items above the role's limit need one manager approval per send. */
+  const openItemApproval = () => {
+    const open = drafts.filter((d) => d.open);
+    const max = open.reduce(
+      (m, d) => (BigInt(d.open!.priceMinor) > m ? BigInt(d.open!.priceMinor) : m),
+      0n,
+    );
+    return {
+      title: `Open item: ${open.map((d) => `${d.name} Rs. ${rs(d.open!.priceMinor)}`).join(", ")}`,
+      reasons: ["Not on the menu", "Other"],
+      subjectType: "order_line",
+      subjectId: open[0]?.id ?? null,
+      context: { amountMinor: max.toString() },
+      payload: open.map((d) => ({ id: d.id, name: d.open!.name, priceMinor: d.open!.priceMinor })),
+    };
+  };
 
   /** Sends the drafts (a new order or another round). Returns the saved order. */
   const send = async (context = ctx): Promise<OrderView | null> => {
@@ -254,27 +325,35 @@ export function PosScreen() {
     }
     setBusy(true);
     try {
-      const saved = order
-        ? await api<OrderView>(`/api/orders/${order.id}/lines`, {
-            csrf,
-            body: { version: order.version, lines: wireLines() },
-          })
-        : await api<OrderView>("/api/orders", {
-            csrf,
-            body: {
-              clientId: createId.current,
-              type: context.type,
-              ...(context.tableId ? { tableId: context.tableId } : {}),
-              ...(context.guests ? { guests: context.guests } : {}),
-              ...(context.customerName ? { customerName: context.customerName.trim() } : {}),
-              ...(context.customerPhone ? { customerPhone: context.customerPhone.trim() } : {}),
-              ...(context.deliveryAddress
-                ? { deliveryAddress: context.deliveryAddress.trim() }
-                : {}),
-              ...(context.deliveryZone ? { deliveryZone: context.deliveryZone } : {}),
-              lines: wireLines(),
-            },
-          });
+      const run = (token?: string) => {
+        const headers: Record<string, string> = token ? { "x-approval-token": token } : {};
+        return order
+          ? api<OrderView>(`/api/orders/${order.id}/lines`, {
+              csrf,
+              headers,
+              body: { version: order.version, lines: wireLines() },
+            })
+          : api<OrderView>("/api/orders", {
+              csrf,
+              headers,
+              body: {
+                clientId: createId.current,
+                type: context.type,
+                ...(context.tableId ? { tableId: context.tableId } : {}),
+                ...(context.guests ? { guests: context.guests } : {}),
+                ...(context.customerName ? { customerName: context.customerName.trim() } : {}),
+                ...(context.customerPhone ? { customerPhone: context.customerPhone.trim() } : {}),
+                ...(context.deliveryAddress
+                  ? { deliveryAddress: context.deliveryAddress.trim() }
+                  : {}),
+                ...(context.deliveryZone ? { deliveryZone: context.deliveryZone } : {}),
+                lines: wireLines(),
+              },
+            });
+      };
+      const saved = drafts.some((d) => d.open)
+        ? await withApproval(openItemApproval(), run)
+        : await run();
       qc.setQueryData(["order", saved.id], saved);
       setOrderId(saved.id);
       setCtx(contextFromOrder(saved));
@@ -363,6 +442,120 @@ export function PosScreen() {
     }
   };
 
+  /** One change to the running order, through W6 when the role needs a manager. */
+  const adjust = async (
+    path: string,
+    body: Record<string, unknown>,
+    okText: string,
+    spec?: Parameters<typeof withApproval>[0],
+  ) => {
+    if (!order) return;
+    setModal(null);
+    try {
+      const run = (token?: string) =>
+        api<OrderView>(`/api/orders/${order.id}/${path}`, {
+          csrf,
+          body: { version: order.version, ...body },
+          headers: token ? { "x-approval-token": token } : {},
+        });
+      const saved = spec ? await withApproval(spec, run) : await run();
+      qc.setQueryData(["order", saved.id], saved);
+      setSelectedSent(null);
+      setNotice({ kind: "ok", text: okText });
+      refresh();
+    } catch (e) {
+      if (e instanceof ApiClientError && e.status === 409) await stale(e.message);
+      else fail(e);
+    }
+  };
+
+  /** The amount a discount applies to, as the server computes it (FR-PRM-03). */
+  const discountBase = (lineId: string | null): bigint => {
+    if (!order) return 0n;
+    if (lineId) return BigInt(order.lines.find((l) => l.id === lineId)?.grossMinor ?? "0");
+    return BigInt(order.totals.subtotalMinor) - BigInt(order.totals.lineDiscountMinor);
+  };
+
+  const applyDiscount = (
+    lineId: string | null,
+    d: { kind: "percent" | "amount"; value: string },
+    reason: string,
+  ) => {
+    if (!order) return;
+    const base = discountBase(lineId);
+    const core =
+      d.kind === "percent"
+        ? { kind: "percent" as const, percent: d.value }
+        : { kind: "amount" as const, amountMinor: BigInt(d.value) };
+    const line = lineId ? order.lines.find((l) => l.id === lineId) : null;
+    void adjust(
+      "discount",
+      { lineId, discount: d, reason },
+      `Discount ${discountLabel(d, rs)} applied`,
+      {
+        title: `Discount ${discountLabel(d, rs)} on ${line ? line.name : `order ${order.number}`}`,
+        detail: `Applies to Rs. ${rs(base)}`,
+        reasons: [reason],
+        subjectType: lineId ? "order_line" : "order",
+        subjectId: lineId ?? order.id,
+        context: { percent: discountPercent(core, base) },
+        payload: { orderId: order.id, lineId, discount: d, reason },
+      },
+    );
+  };
+
+  const changePrice = (lineId: string, unitPriceMinor: bigint, reason: string) => {
+    if (!order) return;
+    const line = order.lines.find((l) => l.id === lineId);
+    void adjust(
+      "line-price",
+      { lineId, unitPriceMinor: unitPriceMinor.toString(), reason },
+      `${line?.name ?? "Line"} now Rs. ${rs(unitPriceMinor)}`,
+      {
+        title: `Price of ${line?.name ?? ""}: Rs. ${rs(line?.unitPriceMinor ?? "0")} → Rs. ${rs(unitPriceMinor)}`,
+        reasons: [reason],
+        subjectType: "order_line",
+        subjectId: lineId,
+        context: { amountMinor: unitPriceMinor.toString() },
+        payload: { orderId: order.id, lineId, unitPriceMinor: unitPriceMinor.toString(), reason },
+      },
+    );
+  };
+
+  const moreActions = () => {
+    const hasOrder = order !== null;
+    return [
+      {
+        label: "Bill discount",
+        hint: hasOrder
+          ? order.billDiscount
+            ? "Change or remove"
+            : "% or amount"
+          : "Send the order first",
+        disabled: !hasOrder,
+        onClick: () => setModal({ kind: "discount", lineId: null }),
+      },
+      {
+        label: "Open item",
+        hint: "Not on the menu",
+        onClick: () => setModal({ kind: "open-item" }),
+      },
+      {
+        label: "Price list",
+        hint: order?.priceList?.name ?? "Automatic",
+        disabled: !hasOrder,
+        onClick: () => setModal({ kind: "price-list" }),
+      },
+      {
+        label: "Void order",
+        hint: "Manager PIN",
+        danger: true,
+        disabled: !hasOrder,
+        onClick: () => setModal({ kind: "void-order" }),
+      },
+    ];
+  };
+
   // ── Layout ───────────────────────────────────────────────────────────────
 
   const q = search.trim().toLowerCase();
@@ -434,50 +627,99 @@ export function PosScreen() {
                   Round {r} · sent
                 </p>
                 {sentLines
-                  .filter((l) => (l.roundNumber ?? 0) === r)
-                  .map((l) => (
-                    <div key={l.id} className="flex items-start justify-between gap-2 py-1.5">
+                  .filter((l) => (l.roundNumber ?? 0) === r && !l.parentLineId)
+                  .map((l) => {
+                    const voided = l.status === "voided";
+                    const parts = sentLines.filter((c) => c.parentLineId === l.id);
+                    const on = selectedSent === l.id && !voided;
+                    return (
                       <div
-                        className={
-                          l.status === "voided" ? "text-muted-foreground line-through" : ""
-                        }
+                        key={l.id}
+                        className={`my-0.5 rounded-lg border-2 px-2 py-1 ${on ? "border-brand bg-brand-soft" : "border-transparent"}`}
                       >
-                        <p className="text-base">
-                          {l.quantity} × {l.name}
-                        </p>
-                        {l.addons.length > 0 && (
-                          <p className="text-muted-foreground text-sm">
-                            + {l.addons.map((a) => a.name).join(" · + ")}
-                          </p>
-                        )}
-                        {l.note && (
-                          <p className="text-sm text-amber-800 dark:text-amber-300">{l.note}</p>
-                        )}
-                        {l.status === "voided" && <p className="text-xs no-underline">VOID</p>}
-                      </div>
-                      <div className="flex items-center gap-1">
-                        <span
-                          className={
-                            l.status === "voided" ? "text-muted-foreground line-through" : ""
-                          }
-                        >
-                          {rs(l.grossMinor)}
-                        </span>
-                        {l.status !== "voided" && (
+                        <div className="flex items-start justify-between gap-2">
                           <button
                             type="button"
-                            aria-label={`Void ${l.name}`}
-                            className="text-destructive inline-flex size-11 items-center justify-center rounded-md hover:bg-red-50 dark:hover:bg-red-950"
-                            onClick={() =>
-                              setModal({ kind: "void-line", lineId: l.id, name: l.name })
-                            }
+                            disabled={voided}
+                            aria-expanded={on}
+                            onClick={() => setSelectedSent(on ? null : l.id)}
+                            className={`flex-1 text-left ${voided ? "text-muted-foreground line-through" : ""}`}
                           >
-                            <Trash2 className="size-5" />
+                            <span className="block text-base">
+                              {l.quantity} × {l.name}
+                              {l.isOpenItem && (
+                                <span className="text-muted-foreground text-xs"> · open item</span>
+                              )}
+                              {l.priceOverridden && (
+                                <span className="text-muted-foreground text-xs">
+                                  {" "}
+                                  · price changed
+                                </span>
+                              )}
+                            </span>
+                            {l.addons.length > 0 && (
+                              <span className="text-muted-foreground block text-sm">
+                                + {l.addons.map((a) => a.name).join(" · + ")}
+                              </span>
+                            )}
+                            {parts.map((c) => (
+                              <span key={c.id} className="text-muted-foreground block text-sm">
+                                · {c.name}
+                              </span>
+                            ))}
+                            {l.note && (
+                              <span className="block text-sm text-amber-800 dark:text-amber-300">
+                                {l.note}
+                              </span>
+                            )}
+                            {l.discount && !voided && (
+                              <span className="text-brand block text-sm font-semibold">
+                                Discount {discountLabel(l.discount, rs)} · {l.discount.reason}
+                              </span>
+                            )}
+                            {voided && <span className="block text-xs no-underline">VOID</span>}
                           </button>
+                          <div className="flex items-center gap-1">
+                            <span className={voided ? "text-muted-foreground line-through" : ""}>
+                              {rs(l.grossMinor)}
+                            </span>
+                            {!voided && (
+                              <button
+                                type="button"
+                                aria-label={`Void ${l.name}`}
+                                className="text-destructive inline-flex size-11 items-center justify-center rounded-md hover:bg-red-50 dark:hover:bg-red-950"
+                                onClick={() =>
+                                  setModal({ kind: "void-line", lineId: l.id, name: l.name })
+                                }
+                              >
+                                <Trash2 className="size-5" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                        {on && (
+                          <div className="mt-2 grid grid-cols-2 gap-2">
+                            <Button
+                              size="touch"
+                              variant="outline"
+                              className="border-2"
+                              onClick={() => setModal({ kind: "discount", lineId: l.id })}
+                            >
+                              {l.discount ? "Change discount" : "Discount"}
+                            </Button>
+                            <Button
+                              size="touch"
+                              variant="outline"
+                              className="border-2"
+                              onClick={() => setModal({ kind: "price", lineId: l.id })}
+                            >
+                              Price
+                            </Button>
+                          </div>
                         )}
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
               </div>
             ))}
 
@@ -577,6 +819,15 @@ export function PosScreen() {
 
           <div className="border-t p-3" aria-label="Totals">
             <TotalRow label="Subtotal" value={totals.subtotalMinor} />
+            {totals.lineDiscountMinor > 0n && (
+              <TotalRow label="Line discounts" value={-totals.lineDiscountMinor} />
+            )}
+            {totals.billDiscountMinor > 0n && order?.billDiscount && (
+              <TotalRow
+                label={`Discount ${discountLabel(order.billDiscount, rs)} · ${order.billDiscount.reason}`}
+                value={-totals.billDiscountMinor}
+              />
+            )}
             {totals.serviceChargeMinor > 0n && (
               <TotalRow
                 label={`Service charge ${menu.totals.serviceCharge?.ratePercent ?? ""}%`}
@@ -604,16 +855,14 @@ export function PosScreen() {
                 Rs. {rs(totals.totalMinor)}
               </span>
             </div>
-            {order && (
-              <Button
-                variant="ghost"
-                size="touch"
-                className="text-destructive mt-2 w-full"
-                onClick={() => setModal({ kind: "void-order" })}
-              >
-                Void order
-              </Button>
-            )}
+            <Button
+              variant="outline"
+              size="touch"
+              className="mt-2 w-full border-2"
+              onClick={() => setModal({ kind: "more" })}
+            >
+              <Ellipsis aria-hidden="true" /> More
+            </Button>
           </div>
         </section>
 
@@ -645,8 +894,8 @@ export function PosScreen() {
 
         {/* Items and actions (right) */}
         <section aria-label="Menu" className="flex min-h-0 flex-col">
-          <div className="p-3">
-            <label className="bg-background flex h-12 items-center gap-2 rounded-lg border-2 px-3">
+          <div className="flex gap-2 p-3">
+            <label className="bg-background flex h-12 flex-1 items-center gap-2 rounded-lg border-2 px-3">
               <Search className="text-muted-foreground size-5" aria-hidden="true" />
               <input
                 className="h-full flex-1 bg-transparent text-base outline-none"
@@ -656,6 +905,14 @@ export function PosScreen() {
                 onChange={(e) => setSearch(e.target.value)}
               />
             </label>
+            <Button
+              size="touch"
+              variant="outline"
+              className="h-12 border-2"
+              onClick={() => setModal({ kind: "open-item" })}
+            >
+              <Plus aria-hidden="true" /> Open item
+            </Button>
           </div>
           <div className="grid min-h-0 flex-1 auto-rows-min grid-cols-2 gap-3 overflow-y-auto p-3 pt-0 sm:grid-cols-3 xl:grid-cols-4">
             {visible.map((i) => {
@@ -793,6 +1050,81 @@ export function PosScreen() {
           onConfirm={(reason, made) => void voidOrder(reason, made)}
           onClose={() => setModal(null)}
         />
+      )}
+      {modal?.kind === "combo" && (
+        <ComboDialog
+          item={modal.item}
+          groups={menu.combos[modal.item.id] ?? []}
+          basePriceMinor={BigInt(modal.item.prices[type])}
+          onAdd={(ids, names) => {
+            addItem(modal.item, [], names, ids);
+            setModal(null);
+          }}
+          onClose={() => setModal(null)}
+        />
+      )}
+      {modal?.kind === "open-item" && (
+        <OpenItemDialog
+          menu={menu}
+          onAdd={(open, qty, note) => {
+            addOpenItem(open, qty, note);
+            setModal(null);
+          }}
+          onClose={() => setModal(null)}
+        />
+      )}
+      {modal?.kind === "discount" && order && (
+        <DiscountDialog
+          title={
+            modal.lineId
+              ? `Discount · ${order.lines.find((l) => l.id === modal.lineId)?.name ?? ""}`
+              : `Bill discount · Order ${order.number}`
+          }
+          baseMinor={discountBase(modal.lineId)}
+          reasons={menu.discountReasons}
+          current={
+            modal.lineId
+              ? (order.lines.find((l) => l.id === modal.lineId)?.discount ?? null)
+              : order.billDiscount
+          }
+          onApply={(d, reason) => applyDiscount(modal.lineId, d, reason)}
+          onRemove={() =>
+            void adjust(
+              "discount",
+              { lineId: modal.lineId, discount: null, reason: "Removed" },
+              "Discount removed",
+            )
+          }
+          onClose={() => setModal(null)}
+        />
+      )}
+      {modal?.kind === "price" && order && (
+        <PriceDialog
+          name={order.lines.find((l) => l.id === modal.lineId)?.name ?? ""}
+          currentMinor={BigInt(
+            order.lines.find((l) => l.id === modal.lineId)?.unitPriceMinor ?? "0",
+          )}
+          reasons={menu.discountReasons}
+          onApply={(price, reason) => changePrice(modal.lineId, price, reason)}
+          onClose={() => setModal(null)}
+        />
+      )}
+      {modal?.kind === "price-list" && order && (
+        <PriceListDialog
+          lists={menu.priceLists}
+          currentId={order.priceList?.id ?? null}
+          onPick={(id) =>
+            void adjust(
+              "price-list",
+              { priceListId: id },
+              `Price list: ${menu.priceLists.find((p) => p.id === id)?.name ?? "automatic"}`,
+            )
+          }
+          onClose={() => setModal(null)}
+        />
+      )}
+      {modal?.kind === "more" && (
+        <MoreDialog actions={moreActions()} onClose={() => setModal(null)} />
       )}
       {approvalDialog}
     </Shell>

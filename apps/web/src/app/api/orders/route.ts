@@ -17,7 +17,7 @@ export const POST = route("orders.create", async (req) => {
   const s = await sessionFor(req, "order.take");
   const body = await readJson(req, createOrderSchema);
   const order = await inTenant(s.tenantId, async (tx) => {
-    const id = await createOrder(tx, s, body);
+    const id = await createOrder(tx, s, body, req);
     return loadOrder(tx, s.outletId, id);
   });
   return json(order, { status: 201 });

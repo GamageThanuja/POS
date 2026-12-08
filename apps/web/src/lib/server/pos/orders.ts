@@ -1,8 +1,16 @@
 import "server-only";
 import { localDate, nextBusinessDate } from "@pos/core/cash/day";
 import { orderNumber } from "@pos/core/numbering";
-import { quantityToMilli, unitPrice, validateAddons, type AddonError } from "@pos/core/order";
-import { computeTotals, type TotalsResult } from "@pos/core/pricing";
+import { newId } from "@pos/core/id";
+import {
+  quantityToMilli,
+  unitPrice,
+  validateAddons,
+  validateCombo,
+  type AddonError,
+  type ComboError,
+} from "@pos/core/order";
+import { computeTotals, type Discount, type TotalsResult } from "@pos/core/pricing";
 import type {
   CreateOrder,
   LineInput,
@@ -15,11 +23,13 @@ import type {
 import type { Transaction } from "@pos/db";
 import { sql } from "drizzle-orm";
 import { writeAudit } from "../audit";
+import { authorize } from "../auth/permissions";
 import { auditActor, type SessionCtx } from "../auth/session";
 import { badRequest, conflict, HttpError } from "../http";
 import { getSetting } from "../settings";
-import { loadTotalsConfig, priceListFor } from "./config";
-import { loadAddonGroups } from "./menu";
+import { checkPriceList, loadTotalsConfig, priceListFor } from "./config";
+import { authorizeOpenItems } from "./adjust";
+import { loadAddonGroups, loadCombos } from "./menu";
 
 /**
  * Orders on the simple POS (docs/plans/POS1.md; URS §6, FR-ORD-03, -04, -10,
@@ -58,7 +68,9 @@ export async function openDay(tx: Transaction, outletId: string, userId: string)
 
 interface ResolvedLine {
   id: string;
-  itemId: string;
+  itemId: string | null;
+  parentLineId: string | null;
+  isOpenItem: boolean;
   name: string;
   ticketName: string;
   stationId: string | null;
@@ -82,30 +94,44 @@ function addonMessage(e: AddonError, item: string): string {
   }
 }
 
-/** Checks each line against the menu and prices it for the order's type and price list. */
-async function resolveLines(
+function comboMessage(e: ComboError, item: string): string {
+  switch (e.code) {
+    case "TOO_FEW":
+      return `${item}: choose ${e.min} in ${e.groupName}`;
+    case "TOO_MANY":
+      return `${item}: choose at most ${e.max} in ${e.groupName}`;
+    case "NO_GROUPS":
+      return `${item}: this combo has no choices set up`;
+    default:
+      return `${item}: that choice isn't part of the combo`;
+  }
+}
+
+type ItemRow = {
+  id: string;
+  name: string;
+  ticket_name: string | null;
+  price_minor: string;
+  list_price: string | null;
+  station_id: string | null;
+  course_id: string | null;
+  tax_group_id: string;
+  report_group: string;
+  is_combo: boolean;
+  available: boolean;
+  sold_out: boolean | null;
+  addon_group_ids: string[];
+};
+
+async function loadItems(
   tx: Transaction,
   outletId: string,
   type: OrderType,
   priceListId: string | null,
-  inputs: readonly LineInput[],
-): Promise<ResolvedLine[]> {
-  const ids = [...new Set(inputs.map((l) => l.itemId))];
-  const items = await tx.execute<{
-    id: string;
-    name: string;
-    ticket_name: string | null;
-    price_minor: string;
-    list_price: string | null;
-    station_id: string | null;
-    course_id: string | null;
-    tax_group_id: string;
-    report_group: string;
-    is_combo: boolean;
-    available: boolean;
-    sold_out: boolean | null;
-    addon_group_ids: string[];
-  }>(sql`
+  ids: readonly string[],
+): Promise<Map<string, ItemRow>> {
+  if (ids.length === 0) return new Map();
+  const items = await tx.execute<ItemRow>(sql`
     select i.id, i.name, i.ticket_name, i.price_minor::text as price_minor,
            pli.price_minor::text as list_price,
            coalesce(i.station_id, c.default_station_id) as station_id,
@@ -121,25 +147,137 @@ async function resolveLines(
     join menu_categories c on c.id = i.category_id
     left join price_list_items pli on pli.item_id = i.id and pli.price_list_id = ${priceListId}
     left join item_availability av on av.item_id = i.id
-    where i.id = any(${sql.param(ids)}::uuid[]) and i.outlet_id = ${outletId}
+    where i.id = any(${sql.param([...ids])}::uuid[]) and i.outlet_id = ${outletId}
       and i.active and i.archived_at is null and c.archived_at is null`);
-  const byId = new Map(items.map((i) => [i.id, i]));
-  const groups = await loadAddonGroups(tx, outletId);
+  return new Map(items.map((i) => [i.id, i]));
+}
 
-  return inputs.map((l) => {
-    const item = byId.get(l.itemId);
+/** Station and tax group of an open item must belong to this outlet / tenant. */
+async function checkOpenItem(
+  tx: Transaction,
+  outletId: string,
+  open: { stationId: string | null; taxGroupId: string },
+) {
+  const [ok] = await tx.execute<{ ok: boolean }>(sql`
+    select exists (select 1 from tax_groups where id = ${open.taxGroupId})
+       and (${open.stationId}::uuid is null or exists (
+             select 1 from stations where id = ${open.stationId} and outlet_id = ${outletId}
+               and archived_at is null)) as ok`);
+  if (!ok?.ok) throw badRequest("Choose a valid station and tax group for the open item");
+}
+
+/**
+ * Checks each line against the menu and prices it for the order's type and
+ * price list. A combo comes back as its priced line followed by one line per
+ * component (price 0, own station); an open item is taken as entered (FR-ORD-23).
+ */
+async function resolveLines(
+  tx: Transaction,
+  outletId: string,
+  type: OrderType,
+  priceListId: string | null,
+  inputs: readonly LineInput[],
+): Promise<ResolvedLine[]> {
+  const comboChoiceIds = inputs.flatMap((l) => l.comboItemIds ?? []);
+  const ids = [
+    ...new Set([...inputs.flatMap((l) => (l.itemId ? [l.itemId] : [])), ...comboChoiceIds]),
+  ];
+  const byId = await loadItems(tx, outletId, type, priceListId, ids);
+  const groups = await loadAddonGroups(tx, outletId);
+  const combos = inputs.some(
+    (l) => (l.comboItemIds ?? []).length > 0 || byId.get(l.itemId ?? "")?.is_combo,
+  )
+    ? await loadCombos(tx, outletId)
+    : {};
+
+  const out: ResolvedLine[] = [];
+  for (const l of inputs) {
+    quantityToMilli(l.quantity);
+    const note = l.note?.trim() || null;
+    if (l.open) {
+      await checkOpenItem(tx, outletId, l.open);
+      out.push({
+        id: l.id,
+        itemId: null,
+        parentLineId: null,
+        isOpenItem: true,
+        name: l.open.name.trim(),
+        ticketName: l.open.name.trim(),
+        stationId: l.open.stationId,
+        courseId: null,
+        taxGroupId: l.open.taxGroupId,
+        reportGroup: "Open items",
+        quantity: l.quantity,
+        unitPriceMinor: BigInt(l.open.priceMinor),
+        note,
+        addons: [],
+      });
+      continue;
+    }
+    const item = byId.get(l.itemId!);
     if (!item) throw badRequest("An item on the order is no longer on the menu. Reload the menu.");
-    if (item.is_combo) throw badRequest(`${item.name}: combos can't be ordered here yet`);
     if (!item.available) throw badRequest(`${item.name} isn't available for this order type`);
     if (item.sold_out) throw conflict(`${item.name} is sold out`);
-    quantityToMilli(l.quantity);
+    const base = BigInt(item.list_price ?? item.price_minor);
+
+    if (item.is_combo) {
+      const rules = (combos[item.id] ?? []).map((g) => ({
+        ...g,
+        choices: g.choices.map((c) => ({ itemId: c.itemId, extraMinor: BigInt(c.extraMinor) })),
+      }));
+      const combo = validateCombo(rules, l.comboItemIds ?? []);
+      if (!combo.ok) throw badRequest(comboMessage(combo.error, item.name));
+      out.push({
+        id: l.id,
+        itemId: item.id,
+        parentLineId: null,
+        isOpenItem: false,
+        name: item.name,
+        ticketName: item.ticket_name ?? item.name,
+        // The combo line itself prints on the bill; its components go to the stations.
+        stationId: null,
+        courseId: null,
+        taxGroupId: item.tax_group_id,
+        reportGroup: item.report_group,
+        quantity: l.quantity,
+        unitPriceMinor: unitPrice(base, combo.value.extraMinor),
+        note,
+        addons: [],
+      });
+      for (const c of combo.value.components) {
+        const part = byId.get(c.itemId);
+        if (!part) throw badRequest(`${item.name}: a choice is no longer on the menu`);
+        if (part.sold_out) throw conflict(`${part.name} is sold out`);
+        out.push({
+          id: newId(),
+          itemId: part.id,
+          parentLineId: l.id,
+          isOpenItem: false,
+          name: part.name,
+          ticketName: part.ticket_name ?? part.name,
+          stationId: part.station_id,
+          courseId: part.course_id,
+          taxGroupId: part.tax_group_id,
+          reportGroup: part.report_group,
+          quantity: l.quantity,
+          unitPriceMinor: 0n,
+          note,
+          addons: [],
+        });
+      }
+      continue;
+    }
+
+    if ((l.comboItemIds ?? []).length > 0) throw badRequest(`${item.name} isn't a combo`);
     // In the item's own group order (W5c), so add-ons print the way they were picked.
     const itemGroups = item.addon_group_ids.flatMap((id) => groups.filter((g) => g.id === id));
     const addons = validateAddons(itemGroups, l.addonOptionIds ?? []);
     if (!addons.ok) throw badRequest(addonMessage(addons.error, item.name));
-    return {
+    out.push({
       id: l.id,
       itemId: item.id,
+      parentLineId: null,
+      isOpenItem: false,
       name: item.name,
       ticketName: item.ticket_name ?? item.name,
       stationId: item.station_id,
@@ -147,14 +285,12 @@ async function resolveLines(
       taxGroupId: item.tax_group_id,
       reportGroup: item.report_group,
       quantity: l.quantity,
-      unitPriceMinor: unitPrice(
-        BigInt(item.list_price ?? item.price_minor),
-        addons.value.extraMinor,
-      ),
-      note: l.note?.trim() || null,
+      unitPriceMinor: unitPrice(base, addons.value.extraMinor),
+      note,
       addons: addons.value.addons,
-    };
-  });
+    });
+  }
+  return out;
 }
 
 /**
@@ -180,12 +316,13 @@ async function sendRound(
   for (const l of lines) {
     sort += 1;
     await tx.execute(sql`
-      insert into order_lines (id, tenant_id, order_id, round_id, item_id, name, ticket_name, station_id,
-                               course_id, tax_group_id, report_group, quantity, unit_price_minor, status,
-                               note, added_by, sent_at, sort, created_by, updated_by)
-      values (${l.id}, app_tenant_id(), ${order.id}, ${round!.id}, ${l.itemId}, ${l.name}, ${l.ticketName},
-              ${l.stationId}, ${l.courseId}, ${l.taxGroupId}, ${l.reportGroup}, ${l.quantity},
-              ${l.unitPriceMinor}, 'sent', ${l.note}, ${s.user.id}, now(), ${sort}, ${s.user.id}, ${s.user.id})`);
+      insert into order_lines (id, tenant_id, order_id, round_id, item_id, parent_line_id, name, ticket_name,
+                               station_id, course_id, tax_group_id, report_group, quantity, unit_price_minor,
+                               status, note, is_open_item, added_by, sent_at, sort, created_by, updated_by)
+      values (${l.id}, app_tenant_id(), ${order.id}, ${round!.id}, ${l.itemId}, ${l.parentLineId}, ${l.name},
+              ${l.ticketName}, ${l.stationId}, ${l.courseId}, ${l.taxGroupId}, ${l.reportGroup}, ${l.quantity},
+              ${l.unitPriceMinor}, 'sent', ${l.note}, ${l.isOpenItem}, ${s.user.id}, now(), ${sort},
+              ${s.user.id}, ${s.user.id})`);
     for (const a of l.addons) {
       await tx.execute(sql`
         insert into order_line_addons (tenant_id, line_id, option_id, group_name, name, price_minor, created_by, updated_by)
@@ -262,11 +399,21 @@ export async function createOrder(
   tx: Transaction,
   s: SessionCtx,
   input: CreateOrder,
+  req: Request,
 ): Promise<string> {
   const [existing] = await tx.execute<{ id: string }>(
     sql`select id from orders where client_id = ${input.clientId}`,
   );
   if (existing) return existing.id;
+  const openApprover = await authorizeOpenItems(tx, s, req, input.lines);
+  if (input.priceListId)
+    await authorize(tx, s, req, {
+      permission: "order.price_list",
+      subjectType: "order",
+      subjectId: null,
+      context: {},
+      payload: { clientId: input.clientId, priceListId: input.priceListId },
+    });
 
   let table: { id: string; name: string } | null = null;
   if (input.type === "dine_in") {
@@ -291,7 +438,9 @@ export async function createOrder(
     sql`select app_next_number(${dayId}, 'order') as n`,
   );
   const number = orderNumber(ordering?.orderNumberStart ?? 1, seq!.n);
-  const priceListId = await priceListFor(tx, s.outletId, input.type);
+  const priceListId = input.priceListId
+    ? await checkPriceList(tx, s.outletId, input.priceListId)
+    : await priceListFor(tx, s.outletId, input.type);
   const lines = await resolveLines(tx, s.outletId, input.type, priceListId, input.lines);
   const delivery = await deliveryCharge(tx, s.outletId, input);
   const customerName = input.type === "dine_in" ? null : (input.customerName ?? null);
@@ -322,6 +471,7 @@ export async function createOrder(
     action: "order.created",
     entityType: "order",
     entityId: orderId,
+    approverId: openApprover,
     after: { number, type: input.type, table: table?.name ?? null, lines: lines.length },
   });
   return orderId;
@@ -377,6 +527,7 @@ export async function addLines(
   s: SessionCtx,
   orderId: string,
   input: { version: number; lines: LineInput[] },
+  req: Request,
 ): Promise<void> {
   const ids = input.lines.map((l) => l.id);
   const known = await tx.execute<{ id: string; order_id: string }>(
@@ -386,6 +537,7 @@ export async function addLines(
   if (known.length > 0) throw conflict("Some of these lines were already sent. Reload the order.");
 
   const o = await lockOrder(tx, s, orderId, input.version);
+  const openApprover = await authorizeOpenItems(tx, s, req, input.lines);
   const [pl] = await tx.execute<{ price_list_id: string | null }>(
     sql`select price_list_id from orders where id = ${orderId}`,
   );
@@ -396,6 +548,7 @@ export async function addLines(
     action: "order.round_sent",
     entityType: "order",
     entityId: o.id,
+    approverId: openApprover,
     after: { round, lines: lines.length },
   });
 }
@@ -409,20 +562,21 @@ export async function voidLine(
   approverId: string | null,
 ): Promise<void> {
   const o = await lockOrder(tx, s, orderId, input.version);
-  const [line] = await tx.execute<{
-    id: string;
-    name: string;
-    quantity: string;
-    unit_price_minor: string;
-    status: string;
-    station_id: string | null;
-  }>(sql`
-    select id, name, quantity::text, unit_price_minor::text, status, station_id
+  const [line] = await tx.execute<
+    VoidableLine & { status: string; parent_line_id: string | null }
+  >(sql`
+    select id, name, quantity::text, unit_price_minor::text, status, station_id, parent_line_id
     from order_lines where id = ${input.lineId} and order_id = ${o.id}
     for update`);
   if (!line) throw notFound("Line");
   if (line.status === "voided") throw conflict(`${line.name} is already voided.`);
-  await recordVoid(tx, s, o, [line], input.reason, input.made, approverId);
+  if (line.parent_line_id) throw badRequest("Void the whole combo, not one part of it.");
+  // A combo goes with its components (their CANCEL tickets reach their stations).
+  const parts = await tx.execute<VoidableLine>(sql`
+    select id, name, quantity::text, unit_price_minor::text, station_id
+    from order_lines where parent_line_id = ${line.id} and status <> 'voided'
+    for update`);
+  await recordVoid(tx, s, o, [line, ...parts], input.reason, input.made, approverId);
   await bumpVersion(tx, s, o.id);
   await writeAudit(tx, auditActor(s), {
     action: "order.line_voided",
@@ -440,17 +594,19 @@ export async function voidLine(
   });
 }
 
+type VoidableLine = {
+  id: string;
+  name: string;
+  quantity: string;
+  unit_price_minor: string;
+  station_id: string | null;
+};
+
 async function recordVoid(
   tx: Transaction,
   s: SessionCtx,
   o: LockedOrder,
-  lines: readonly {
-    id: string;
-    name: string;
-    quantity: string;
-    unit_price_minor: string;
-    station_id: string | null;
-  }[],
+  lines: readonly VoidableLine[],
   reason: string,
   made: boolean,
   approverId: string | null,
@@ -530,6 +686,8 @@ export function totalsView(
     TotalsResult,
     | "subtotalMinor"
     | "discountMinor"
+    | "lineDiscountMinor"
+    | "billDiscountMinor"
     | "serviceChargeMinor"
     | "taxes"
     | "exclusiveTaxMinor"
@@ -541,6 +699,8 @@ export function totalsView(
   return {
     subtotalMinor: t.subtotalMinor.toString(),
     discountMinor: t.discountMinor.toString(),
+    lineDiscountMinor: t.lineDiscountMinor.toString(),
+    billDiscountMinor: t.billDiscountMinor.toString(),
     serviceChargeMinor: t.serviceChargeMinor.toString(),
     taxes: t.taxes
       .filter((x) => x.baseMinor > 0n)
@@ -560,6 +720,14 @@ export function totalsView(
 type LineRow = {
   id: string;
   item_id: string | null;
+  parent_line_id: string | null;
+  is_open_item: boolean;
+  price_overridden: boolean;
+  discount_kind: "percent" | "amount" | null;
+  discount_value: string | null;
+  discount_reason: string | null;
+  seat: number | null;
+  course_name: string | null;
   name: string;
   quantity: string;
   unit_price_minor: string;
@@ -573,23 +741,50 @@ type LineRow = {
 
 export async function orderLines(tx: Transaction, orderId: string): Promise<LineRow[]> {
   return tx.execute<LineRow>(sql`
-    select l.id, l.item_id, l.name, l.quantity::text as quantity, l.unit_price_minor::text as unit_price_minor,
+    select l.id, l.item_id, l.parent_line_id, l.is_open_item, l.price_overridden, l.discount_kind,
+           l.discount_value, l.discount_reason, l.seat, c.name as course_name,
+           l.name, l.quantity::text as quantity, l.unit_price_minor::text as unit_price_minor,
            l.tax_group_id, l.note, l.status, r.number as round_number, l.report_group,
            coalesce((select json_agg(json_build_object('name', a.name, 'priceMinor', a.price_minor::text) order by a.id)
                      from order_line_addons a where a.line_id = l.id), '[]') as addons
-    from order_lines l left join order_rounds r on r.id = l.round_id
+    from order_lines l
+    left join order_rounds r on r.id = l.round_id
+    left join courses c on c.id = l.course_id
     where l.order_id = ${orderId}
     order by l.sort, l.created_at`);
 }
 
-/** The bill's totals over the order's lines that are not voided (URS §9). */
+export function toDiscount(
+  kind: "percent" | "amount" | null,
+  value: string | null,
+): Discount | null {
+  if (!kind || value === null) return null;
+  return kind === "percent"
+    ? { kind: "percent", percent: value }
+    : { kind: "amount", amountMinor: BigInt(value) };
+}
+
+type BillDiscountRow = { kind: "percent" | "amount"; value: string; reason_code: string };
+
+export async function billDiscount(
+  tx: Transaction,
+  orderId: string,
+): Promise<BillDiscountRow | null> {
+  const [d] = await tx.execute<BillDiscountRow>(sql`
+    select kind, value, reason_code from discounts
+    where order_id = ${orderId} and order_line_id is null and removed_at is null`);
+  return d ?? null;
+}
+
+/** The bill's totals over the order's lines that are not voided (URS §9), with its discounts. */
 export async function orderTotals(
   tx: Transaction,
   outletId: string,
-  o: { type: OrderType; delivery_charge_minor: string },
+  o: { id: string; type: OrderType; delivery_charge_minor: string },
   lines: readonly LineRow[],
 ): Promise<TotalsResult> {
   const config = await loadTotalsConfig(tx, outletId);
+  const bill = await billDiscount(tx, o.id);
   return computeTotals({
     orderType: o.type,
     lines: lines
@@ -599,7 +794,9 @@ export async function orderTotals(
         qtyMilli: quantityToMilli(l.quantity),
         unitPriceMinor: BigInt(l.unit_price_minor),
         taxGroupId: l.tax_group_id,
+        discount: toDiscount(l.discount_kind, l.discount_value),
       })),
+    billDiscount: bill ? toDiscount(bill.kind, bill.value) : null,
     deliveryChargeMinor: BigInt(o.delivery_charge_minor),
     config,
   });
@@ -625,18 +822,23 @@ export async function loadOrder(
     delivery_charge_minor: string;
     opened_at: Date | string;
     opened_by: string | null;
+    price_list_id: string | null;
+    price_list_name: string | null;
   }>(sql`
     select o.id, o.number, o.type, o.status, o.version, o.table_id, t.name as table_name, o.guests,
            o.customer_name, o.customer_phone, o.delivery_address,
-           o.delivery_charge_minor::text as delivery_charge_minor, o.opened_at, u.name as opened_by
+           o.delivery_charge_minor::text as delivery_charge_minor, o.opened_at, u.name as opened_by,
+           o.price_list_id, pl.name as price_list_name
     from orders o
     left join dining_tables t on t.id = o.table_id
     left join users u on u.id = o.created_by
+    left join price_lists pl on pl.id = o.price_list_id
     where o.id = ${orderId} and o.outlet_id = ${outletId}`);
   if (!o) throw notFound();
   const lines = await orderLines(tx, o.id);
   const totals = await orderTotals(tx, outletId, o, lines);
-  const gross = new Map(totals.lines.map((l) => [l.id, l.grossMinor]));
+  const byLine = new Map(totals.lines.map((l) => [l.id, l]));
+  const bill = await billDiscount(tx, o.id);
   return {
     id: o.id,
     number: o.number,
@@ -657,15 +859,33 @@ export async function loadOrder(
       quantity: l.quantity.replace(/\.?0+$/, ""),
       unitPriceMinor: l.unit_price_minor,
       grossMinor: (
-        gross.get(l.id) ?? (BigInt(l.unit_price_minor) * quantityToMilli(l.quantity) + 500n) / 1000n
+        byLine.get(l.id)?.grossMinor ??
+        (BigInt(l.unit_price_minor) * quantityToMilli(l.quantity) + 500n) / 1000n
       ).toString(),
       taxGroupId: l.tax_group_id,
       addons: l.addons,
       note: l.note,
       status: l.status,
       roundNumber: l.round_number,
+      parentLineId: l.parent_line_id,
+      isOpenItem: l.is_open_item,
+      priceOverridden: l.price_overridden,
+      discount:
+        l.discount_kind && l.discount_value !== null
+          ? { kind: l.discount_kind, value: l.discount_value, reason: l.discount_reason ?? "" }
+          : null,
+      discountMinor: (
+        (byLine.get(l.id)?.lineDiscountMinor ?? 0n) + (byLine.get(l.id)?.billDiscountMinor ?? 0n)
+      ).toString(),
+      seat: l.seat,
+      courseName: l.course_name,
     })),
     totals: totalsView(totals),
+    billDiscount: bill ? { kind: bill.kind, value: bill.value, reason: bill.reason_code } : null,
+    priceList:
+      o.price_list_id && o.price_list_name
+        ? { id: o.price_list_id, name: o.price_list_name }
+        : null,
   };
 }
 

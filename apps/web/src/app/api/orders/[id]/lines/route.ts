@@ -13,7 +13,7 @@ export const POST = route("orders.add_lines", async (req, ctx) => {
   const body = await readJson(req, addLinesSchema);
   return json(
     await inTenant(s.tenantId, async (tx) => {
-      await addLines(tx, s, id, body);
+      await addLines(tx, s, id, body, req);
       return loadOrder(tx, s.outletId, id);
     }),
   );

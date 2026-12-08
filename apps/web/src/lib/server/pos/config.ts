@@ -74,3 +74,15 @@ export async function priceListFor(
     limit 1`);
   return row?.id ?? null;
 }
+
+/** A price list picked on an order must be this outlet's and active (FR-PRM-01). */
+export async function checkPriceList(
+  tx: Transaction,
+  outletId: string,
+  priceListId: string,
+): Promise<string> {
+  const [row] = await tx.execute<{ id: string }>(sql`
+    select id from price_lists where id = ${priceListId} and outlet_id = ${outletId} and active`);
+  if (!row) throw new HttpError(400, "bad_request", "That price list isn't available");
+  return row.id;
+}

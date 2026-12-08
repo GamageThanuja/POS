@@ -222,14 +222,17 @@ export async function loadReceipt(
     quantity: string;
     unit_price_minor: string;
     gross_minor: string;
+    discount_minor: string;
     addons: string[];
   }>(sql`
     select bl.name, bl.quantity::text as quantity, bl.unit_price_minor::text as unit_price_minor,
-           bl.gross_minor::text as gross_minor,
+           bl.gross_minor::text as gross_minor, bl.discount_minor::text as discount_minor,
            coalesce((select array_agg(a.name order by a.id) from order_line_addons a
-                     where a.line_id = bl.order_line_id), '{}') as addons
+                     where a.line_id = bl.order_line_id), '{}')
+           || coalesce((select array_agg(c.name order by c.sort) from order_lines c
+                        where c.parent_line_id = bl.order_line_id and c.status <> 'voided'), '{}') as addons
     from bill_lines bl join order_lines ol on ol.id = bl.order_line_id
-    where bl.bill_id = ${b.id}
+    where bl.bill_id = ${b.id} and ol.parent_line_id is null
     order by ol.sort, ol.created_at`);
   const taxes = await tx.execute<{
     tax_id: string;
@@ -278,6 +281,9 @@ export async function loadReceipt(
       ...totalsView({
         subtotalMinor: BigInt(b.subtotal_minor),
         discountMinor: BigInt(b.discount_minor),
+        // The bill keeps one discount total; the receipt prints one line for it.
+        lineDiscountMinor: BigInt(b.discount_minor),
+        billDiscountMinor: 0n,
         serviceChargeMinor: BigInt(b.service_charge_minor),
         exclusiveTaxMinor: BigInt(b.exclusive_tax_minor),
         deliveryChargeMinor: BigInt(b.delivery_charge_minor),
