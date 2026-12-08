@@ -21,11 +21,7 @@ export interface Principal {
 
 export type Authenticate = (handshake: Socket["handshake"]) => Promise<Principal | null>;
 
-/**
- * Refuses every connection. Used until session and device-token verification
- * land in M2 (sessions) and M7 (print-agent tokens), so no unauthenticated
- * client can ever join a room.
- */
+/** Refuses every connection (tests, and any socket that no authenticator accepts). */
 export const denyAll: Authenticate = async () => null;
 
 export interface RealtimeServerOptions {

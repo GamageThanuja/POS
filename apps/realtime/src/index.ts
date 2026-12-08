@@ -2,17 +2,21 @@ import { parseEnv, realtimeEnvSchema } from "@pos/config/env";
 import { loadRootEnv } from "@pos/config/load-env";
 import { createLogger } from "@pos/config/logger";
 import postgres from "postgres";
-import { createRealtimeServer, denyAll } from "./server";
+import { sessionAuthenticator } from "./auth";
+import { createRealtimeServer } from "./server";
 
 const log = createLogger({ name: "realtime" });
 
 loadRootEnv();
 const env = parseEnv(realtimeEnvSchema, process.env);
 
+// LISTEN needs a dedicated session connection; postgres.js reconnects and re-listens on drops.
+const sql = postgres(env.DATABASE_URL, { max: 4, onnotice: () => {} });
+
 const server = createRealtimeServer({
-  // LISTEN needs a dedicated session connection; postgres.js reconnects and re-listens on drops.
-  sql: postgres(env.DATABASE_URL, { max: 2, onnotice: () => {} }),
-  authenticate: denyAll,
+  sql,
+  // Staff and kitchen screens by session cookie (M2); print agents by token in M7.
+  authenticate: sessionAuthenticator(sql),
   log,
   origin: new URL(env.APP_URL).origin,
 });
