@@ -5,7 +5,7 @@ Tick `[x]` when an item is done and tested. Each milestone ends with its **Defin
 
 ## Next steps
 
-- M2 (auth and devices) done on `phase-1-pos`, review fixes included, waiting for owner review. Next: M3 shifts and cash (open/close shift, drops, payouts, X/shift reports).
+- M2 approved. M3 (shifts and cash) in progress: plan in `docs/plans/M3.md`.
 - Owner action: add the Chrome DevTools MCP server (see M0 below).
 
 ## Owner decisions
@@ -14,6 +14,7 @@ Tick `[x]` when an item is done and tested. Each milestone ends with its **Defin
 - 2026-12-07 · Tax base = subtotal − discounts + service charge, per tax per bill, half-up to the cent. Rs. 1 total rounding is a separate line posted to a Rounding account.
 - 2026-12-07 · Reuse the `milestone/M0` monorepo; replace Supabase per CLAUDE.md.
 - 2026-12-08 · Tips → Tips payable; delivery → Delivery income; Rs. 1 rounding → Rounding account; refunds reverse income, service charge, tax and rounding by share; refunds are a separate report line and reduce payments per method.
+- 2026-12-08 · M2 approved. Opening float difference (counted vs float left by the previous shift) → Cash over/short. A float with no float left before it is cash moved from the safe (Dr Cash in drawer, Cr Cash in safe) at the Z.
 - Printouts P1/P2 have no tax line: match their layout field for field and add a tax line when tax is configured (FR-CSH-11, FR-PRN-08). Sample figures in P2 and W12 differ from each other; only the layout is a fixture.
 
 ---
@@ -62,6 +63,7 @@ Tick `[x]` when an item is done and tested. Each milestone ends with its **Defin
 - [ ] X report (FR-CSH-08), shift close with blind close, difference limit approval, handover (FR-CSH-06, -07, -09, -13)
 - [ ] Z report Z-0001…, blocked until all shifts/orders closed, irreversible; journal posted in the same transaction (FR-CSH-10..12, FR-INT-01..03)
 - [ ] Reports match P2 field for field
+- [ ] CLI: `shift:list`, `shift:close` for a stuck shift (manager PIN, audited), `day:status`
 
 ## M4 — Floor plan and reservations (URS §4, §5; W3, W8 left, W4 right)
 

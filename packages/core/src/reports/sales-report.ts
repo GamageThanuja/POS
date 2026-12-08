@@ -59,8 +59,10 @@ export interface ReportInput {
   refunds: readonly ReportRefund[];
   movements: readonly ReportMovement[];
   voids: readonly ReportVoid[];
-  /** Opening float (Z: sum of each register's first float). */
+  /** Opening float (Z: per counter, the float its first shift was expected to start with). */
   openingFloatMinor: bigint;
+  /** Z: later floats brought from the safe the same day (owner decision 2026-12-08). */
+  floatsFromSafeMinor?: bigint;
   /** Counted cash at close (null for an X report). */
   countedMinor: bigint | null;
   /** Difference allowed without approval (FR-CSH-07). */
@@ -89,6 +91,7 @@ export interface SalesReport {
   };
   drawer: {
     openingFloatMinor: bigint;
+    floatsFromSafeMinor: bigint;
     cashSalesMinor: bigint;
     cashTipsMinor: bigint;
     payInsMinor: bigint;
@@ -166,6 +169,7 @@ export function buildSalesReport(input: ReportInput): SalesReport {
   const cashPayments = payments.filter((p) => p.kind === "cash");
   const drawerMovements = {
     openingFloatMinor: input.openingFloatMinor,
+    floatsFromSafeMinor: input.floatsFromSafeMinor ?? 0n,
     cashSalesMinor: sumMinor(cashPayments.map((p) => p.amountMinor)),
     cashTipsMinor: sumMinor(cashPayments.map((p) => p.tipMinor)),
     payInsMinor: byKind("pay_in"),

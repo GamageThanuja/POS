@@ -14,6 +14,8 @@
     "./payment": "./src/payment/tender.ts",
     "./cash": "./src/cash/shift.ts",
     "./reports": "./src/reports/sales-report.ts",
+    "./reports/document": "./src/reports/document.ts",
+    "./reports/p2-fixtures": "./src/reports/p2-fixtures.ts",
     "./accounting": "./src/accounting/posting.ts",
     "./auth": "./src/auth/permissions.ts",
     "./numbering": "./src/numbering/index.ts",

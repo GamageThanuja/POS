@@ -43,12 +43,15 @@ export interface DrawerMovements {
   dropsMinor: bigint;
   payoutsMinor: bigint;
   cashRefundsMinor: bigint;
+  /** Later floats brought from the safe the same day (Z only; owner decision 2026-12-08). */
+  floatsFromSafeMinor?: bigint;
 }
 
 /** Expected cash = float + cash sales + tips + pay-ins − drops − payouts − cash refunds (§12). */
 export function expectedCash(m: DrawerMovements): bigint {
   return (
     m.openingFloatMinor +
+    (m.floatsFromSafeMinor ?? 0n) +
     m.cashSalesMinor +
     m.cashTipsMinor +
     m.payInsMinor -
@@ -101,4 +104,31 @@ export function handover(
 ): { floatLeftMinor: bigint; dropMinor: bigint } {
   const floatLeft = minMinor(maxMinor(countedMinor, 0n), floatMinor);
   return { floatLeftMinor: floatLeft, dropMinor: maxMinor(countedMinor - floatLeft, 0n) };
+}
+
+/** Where an opening float comes from (owner decision 2026-12-08). */
+export interface FloatExpectation {
+  expectedMinor: bigint;
+  /** "previous": the float the counter's last shift left; "safe": brought from the safe. */
+  source: "previous" | "safe";
+}
+
+/**
+ * W2 "Expected float": the float the counter's last shift left in the drawer.
+ * Without one (first shift, or everything was dropped) the float comes from the
+ * safe and the default float is only a guide.
+ */
+export function expectedFloat(
+  previousFloatLeftMinor: bigint | null,
+  defaultFloatMinor: bigint,
+): FloatExpectation {
+  return previousFloatLeftMinor !== null && previousFloatLeftMinor > 0n
+    ? { expectedMinor: previousFloatLeftMinor, source: "previous" }
+    : { expectedMinor: defaultFloatMinor, source: "safe" };
+}
+
+/** Counted − expected float, posted to Cash over/short; none for a float from the safe. */
+export function openingDifference(countedMinor: bigint, expected: FloatExpectation): bigint {
+  if (countedMinor < 0n) throw new RangeError("A float cannot be negative");
+  return expected.source === "previous" ? countedMinor - expected.expectedMinor : 0n;
 }

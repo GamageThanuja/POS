@@ -72,8 +72,10 @@ export interface DayPostingInput {
   dropsMinor: bigint;
   payInsMinor: bigint;
   payouts: readonly { category: string; amountMinor: bigint }[];
-  /** Sum of shift differences: negative = short. */
+  /** Sum of shift close and opening differences: negative = short. */
   overShortMinor: bigint;
+  /** Floats brought from the safe (owner decision 2026-12-08): Dr drawer, Cr safe. */
+  floatsFromSafeMinor: bigint;
 }
 
 export function methodAccount(m: { methodCode: string; kind: MethodKind }): Purpose {
@@ -134,6 +136,8 @@ export function buildDayJournal(input: DayPostingInput): JournalLine[] {
   }
 
   // Cash movements and the count.
+  post("cash_drawer", "Floats from safe", input.floatsFromSafeMinor);
+  post("cash_safe", "Floats from safe", -input.floatsFromSafeMinor);
   post("cash_safe", "Cash drops", input.dropsMinor);
   post("cash_drawer", "Cash drops", -input.dropsMinor);
   post("cash_drawer", "Pay-ins", input.payInsMinor);

@@ -4,7 +4,9 @@ import {
   checkClose,
   countTotal,
   expectedCash,
+  expectedFloat,
   handover,
+  openingDifference,
   overDrawerLimit,
 } from "./shift";
 
@@ -116,5 +118,44 @@ describe("drawer limit and handover", () => {
     });
     expect(handover(rs(3000), rs(5000))).toEqual({ floatLeftMinor: rs(3000), dropMinor: 0n });
     expect(handover(-1n, rs(5000))).toEqual({ floatLeftMinor: 0n, dropMinor: 0n });
+  });
+});
+
+describe("float chain (owner decision 2026-12-08)", () => {
+  it("expects the float the counter's last shift left; without one the float comes from the safe", () => {
+    expect(expectedFloat(rs(5000), rs(5000))).toEqual({
+      expectedMinor: rs(5000),
+      source: "previous",
+    });
+    expect(expectedFloat(rs(4000), rs(5000))).toEqual({
+      expectedMinor: rs(4000),
+      source: "previous",
+    });
+    expect(expectedFloat(null, rs(5000))).toEqual({ expectedMinor: rs(5000), source: "safe" });
+    expect(expectedFloat(0n, rs(5000))).toEqual({ expectedMinor: rs(5000), source: "safe" });
+  });
+
+  it("an opening difference exists only against a previous float (Cash over/short)", () => {
+    expect(openingDifference(rs(4900), { expectedMinor: rs(5000), source: "previous" })).toBe(
+      -rs(100),
+    );
+    expect(openingDifference(rs(5000), { expectedMinor: rs(5000), source: "previous" })).toBe(0n);
+    expect(openingDifference(rs(6000), { expectedMinor: rs(5000), source: "safe" })).toBe(0n);
+    expect(() => openingDifference(-1n, { expectedMinor: 0n, source: "safe" })).toThrow(RangeError);
+  });
+
+  it("floats from the safe during the day add to the expected cash", () => {
+    expect(
+      expectedCash({
+        openingFloatMinor: rs(5000),
+        cashSalesMinor: 0n,
+        cashTipsMinor: 0n,
+        payInsMinor: 0n,
+        dropsMinor: 0n,
+        payoutsMinor: 0n,
+        cashRefundsMinor: 0n,
+        floatsFromSafeMinor: rs(3000),
+      }),
+    ).toBe(rs(8000));
   });
 });

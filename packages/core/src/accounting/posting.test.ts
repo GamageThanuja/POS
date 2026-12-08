@@ -24,6 +24,7 @@ const empty: DayPostingInput = {
   payInsMinor: 0n,
   payouts: [],
   overShortMinor: 0n,
+  floatsFromSafeMinor: 0n,
 };
 
 const find = (lines: JournalLine[], purpose: string, memo?: string) =>
@@ -152,6 +153,17 @@ describe("buildDayJournal (URS §17)", () => {
     expect(find(lines, "over_short")[0]).toMatchObject({ debitMinor: rs(200) });
     expect(find(lines, "cash_drawer", "Cash over/short")[0]).toMatchObject({
       creditMinor: rs(200),
+    });
+    expect(checkBalanced(lines).ok).toBe(true);
+  });
+
+  it("a float from the safe moves cash from the safe to the drawer (owner decision 2026-12-08)", () => {
+    const lines = buildDayJournal({ ...empty, floatsFromSafeMinor: rs(5_000) });
+    expect(find(lines, "cash_drawer", "Floats from safe")[0]).toMatchObject({
+      debitMinor: rs(5_000),
+    });
+    expect(find(lines, "cash_safe", "Floats from safe")[0]).toMatchObject({
+      creditMinor: rs(5_000),
     });
     expect(checkBalanced(lines).ok).toBe(true);
   });
