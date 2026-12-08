@@ -1,6 +1,8 @@
-# CLAUDE.md — Project rules for the Restaurant POS
+# CLAUDE.md
 
-Claude CLI reads this file at the start of every session. These rules apply to all work in this repo.
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+These project rules for the Restaurant POS apply to all work in this repo.
 
 ## What this project is
 
@@ -37,6 +39,48 @@ Out of Phase 1 (design the data model and APIs so Phase 2 plugs in without rewri
 - **POS offline:** PWA, Dexie (IndexedDB) local store, outbox syncing to `/api/sync` with idempotency keys; per-terminal number blocks.
 - **Tests:** Vitest, Playwright (multi-context E2E), Chrome DevTools MCP, Lighthouse, autocannon/k6.
 - **Deployment:** Docker Compose on one Ubuntu server or on-site mini PC (`db`, `migrate`, `web`, `realtime`, `worker`, `caddy`, `db-backup`). No cloud dependency. Timezone `Asia/Colombo`, currency LKR.
+
+## Commands
+
+pnpm 9 via corepack, Node 22 (`.nvmrc`). Run from the repo root. Turborepo fans `lint`, `typecheck` and `test` out to every workspace.
+
+```bash
+pnpm install && pnpm setup:env                 # .env with fresh secrets
+docker compose up -d --wait db                 # dev PostgreSQL on 127.0.0.1:5432
+pnpm db:migrate && pnpm db:seed                # bootstrap roles, migrate, seed the demo outlet
+pnpm dev                                       # web :3000, realtime :4000, worker
+pnpm lint && pnpm typecheck && pnpm test       # required before every commit (ESLint is --max-warnings=0)
+pnpm format:check                              # CI runs it too
+pnpm db:test:up                                # disposable test DB on 127.0.0.1:54329 (needed by DB/realtime tests)
+pnpm test:e2e                                  # Playwright against pnpm dev
+pnpm db:generate                               # drizzle-kit migration from schema changes
+pnpm db:reset -- --force                       # drop and re-create app schemas (dev only)
+pnpm cli help                                  # config CLI (menu import, users); needs --by owner/manager + PIN
+docker compose up -d --build --wait            # full stack at https://localhost (Caddy)
+```
+
+One package or one test:
+
+```bash
+pnpm --filter @pos/core test                               # core with 100% coverage thresholds
+pnpm --filter @pos/core exec vitest run src/pricing/totals.test.ts
+pnpm --filter @pos/db exec vitest run src/phase1.test.ts -t "tenant"
+pnpm --filter web exec playwright test <file>
+```
+
+Integration tests (`packages/db`, `apps/realtime`) run only when `TEST_DATABASE_URL` is set (it is in `.env`; `vitest.config` loads the root `.env`). They reset that database through `packages/db/src/testing/database.ts` and run files serially.
+
+## Architecture
+
+- **Request path:** browser → Caddy (one HTTPS origin, `/socket.io/*` to realtime) → `apps/web` route handlers → `@pos/db` (Drizzle over postgres.js). Domain maths is done in `@pos/core` (pure, no I/O); the web and worker only load and persist data and call it.
+- **Database roles** (`packages/db/src/bootstrap.ts`): `pos_owner` owns the schema and runs migrations, seed and the CLI; `pos_app` (`DATABASE_URL`) is what web, realtime and worker use. It is not superuser, cannot bypass RLS, and owns only the `pgboss` schema. `ADMIN_DATABASE_URL` / `MIGRATION_DATABASE_URL` / `DATABASE_URL` map to superuser / owner / app.
+- **Tenant isolation:** every table with `tenant_id` has a `tenant_isolation` policy on `app_tenant_id()` and is `FORCE`d (so seed and CLI must set the tenant too). Every business transaction must start with `select set_config('app.tenant_id', $tenant, true)`. `devices`, `sessions` and `print_agents` are RLS-enabled but not forced: token lookups made before the tenant is known go through `SECURITY DEFINER` resolvers owned by `pos_owner`. Composite `(tenant_id, id)` FKs stop references across tenants, because FK checks bypass RLS (migration `0005`).
+- **Migrations** (`packages/db/migrations`): tables come from `drizzle-kit generate` off `src/schema/*`. RLS, grants, triggers (journal balance, immutability, period lock, audit-log protection) and `pg_notify` are hand-written SQL migrations. Read the existing `00xx_*.sql` before adding integrity rules, because many are enforced in the database and not in TypeScript.
+- **Realtime:** DB triggers call `pg_notify('pos_events', …)`. `apps/realtime` `LISTEN`s and fans events out to Socket.IO rooms per outlet, station and device. Clients reconcile from server state after reconnecting.
+- **Background work:** `apps/worker` runs pg-boss jobs (notification outbox, timers, journal-posting retries). Request handlers enqueue and never call providers directly.
+- **Shared packages:** `@pos/contracts` holds the Zod wire schemas shared across apps and the print agent. `@pos/security` does argon2id PIN hashing with a pepper and an HMAC lookup key. `@pos/config` holds the env schema (`check:env`), the root `.env` loader, the pino logger with redaction, and shared tsconfig/ESLint.
+- **Seed:** `packages/db/src/seeds` loads the demo outlet "My Restaurant" (dev PINs are in README). Tests rely on its fixed IDs (e.g. `SEED_TENANT_ID`) and on the wireframe fixtures: W5 totals in `packages/core/src/pricing/fixtures.ts`, W11 tender in `payment/tender.test.ts`.
+- **Infra:** Dockerfiles live in each app/package. Caddy and backup config are in `deploy/`. Never create a `docker/` directory: macOS is case-insensitive and the untracked `Docker/` folder would swallow it.
 
 ## Non-negotiable domain rules
 
