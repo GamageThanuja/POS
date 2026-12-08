@@ -21,6 +21,7 @@ describe("settings schemas", () => {
   it("covers every key the seed writes", () => {
     expect(Object.keys(settingsSchemas).sort()).toEqual(
       [
+        "auth",
         "billing",
         "booking",
         "cash",

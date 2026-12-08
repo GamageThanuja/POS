@@ -73,6 +73,14 @@ export const settingsSchemas = {
     refund: z.array(z.string().min(1)).min(1),
     reject: z.array(z.string().min(1)).min(1),
   }),
+  /** PIN lockout, sessions, approvals and pairing (NFR-06, FR-USR-02, -05; docs/plans/M2.md). */
+  auth: z.object({
+    lockoutAttempts: z.number().int().min(3).max(10),
+    lockoutSeconds: z.number().int().min(30).max(3600),
+    sessionMaxHours: z.number().int().min(1).max(24),
+    approvalTtlSeconds: z.number().int().min(30).max(600),
+    pairingTtlMinutes: z.number().int().min(5).max(60),
+  }),
   /** Phase 2 features stay off in Phase 1. */
   features: z.object({
     coupons: z.boolean(),
@@ -89,3 +97,12 @@ export type Settings = { [K in SettingsKey]: z.infer<(typeof settingsSchemas)[K]
 export function parseSetting<K extends SettingsKey>(key: K, value: unknown): Settings[K] {
   return settingsSchemas[key].parse(value) as Settings[K];
 }
+
+/** Used when an outlet has no row for a key (the seed writes every key). */
+export const DEFAULT_AUTH_SETTINGS: Settings["auth"] = {
+  lockoutAttempts: 5,
+  lockoutSeconds: 300,
+  sessionMaxHours: 14,
+  approvalTtlSeconds: 120,
+  pairingTtlMinutes: 15,
+};

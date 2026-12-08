@@ -18,7 +18,8 @@
     "./auth": "./src/auth/permissions.ts",
     "./numbering": "./src/numbering/index.ts",
     "./pricing/fixtures": "./src/pricing/fixtures.ts",
-    "./menu": "./src/menu/import.ts"
+    "./menu": "./src/menu/import.ts",
+    "./canonical": "./src/canonical/canonical.ts"
   },
   "scripts": {
     "lint": "eslint . --max-warnings=0",

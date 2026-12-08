@@ -29,7 +29,9 @@ const secret32 = nonEmpty.refine(
 );
 
 const nodeEnv = z.enum(["development", "test", "production"]).default("development");
-const logLevel = z.enum(["fatal", "error", "warn", "info", "debug", "trace"]).default("info");
+const logLevel = z
+  .enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"])
+  .default("info");
 
 export const serverEnvSchema = z.object({
   NODE_ENV: nodeEnv,
