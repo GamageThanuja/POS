@@ -5,7 +5,7 @@ A web-based restaurant point of sale for one outlet: live floor plan, orders, ki
 - Specification: [`docs/URS.md`](docs/URS.md). Requirement IDs such as `FR-ORD-05` are the source of truth.
 - Project rules: [`CLAUDE.md`](CLAUDE.md) · Build plan: [`docs/PROMPT_PHASE1.md`](docs/PROMPT_PHASE1.md) · Progress: [`TODO.md`](TODO.md) · History: [`docs/CHANGELOG.md`](docs/CHANGELOG.md)
 
-> Phase 1 is being built milestone by milestone. M0–M1 deliver the stack, the full data model, the seed and the domain engine; the POS screens arrive from M2 onwards.
+> Phase 1 is being built milestone by milestone. M0–M1 deliver the stack, the full data model, the seed and the domain engine. M2 adds device pairing, PIN login, clock in/out and manager approvals. The order screens arrive from M4 onwards.
 
 ## Quick start
 
@@ -15,8 +15,10 @@ Requires Docker (Desktop or Engine with Compose v2) and Node.js 22+ for the setu
 git clone https://github.com/GamageThanuja/POS.git && cd POS
 node scripts/setup-env.mjs          # or: pnpm setup:env — creates .env with fresh secrets
 docker compose up -d --build --wait
-open https://localhost              # status page; /api/health and /api/health/ready
+open https://localhost              # pair this browser, then log in; /status shows system health
 ```
+
+The first visit from any browser shows **Register this device**. Give it a name and choose what it is: a cashier terminal (pick its counter), a waiter tablet or phone, or a kitchen screen (pick its station). A manager then approves it with their PIN (dev: `2222`). After that the browser shows the PIN screen (W1).
 
 `localhost` uses a certificate from Caddy's own CA, so the browser will warn until you trust it:
 
@@ -97,7 +99,7 @@ The `db-backup` service writes `backups/pos-YYYYMMDD-HHMMSS.dump` every night at
 | Dilini Wickrama     | Waiter (inactive) | 4646    |
 | Sunil Bandara       | Kitchen           | 5555    |
 
-Dev PINs are for development only. Reset them with `pnpm cli user:reset-pin` on a real installation.
+Dev PINs are for development only. Reset them with `pnpm cli user:reset-pin` on a real installation; the user then chooses their own PIN at first login. Five wrong PINs lock a device's PIN pad for 5 minutes.
 
 ## Configuration CLI
 
@@ -110,4 +112,6 @@ pnpm cli menu:import menu.xlsx --by "Kamal Perera"               # import only t
 pnpm cli user:add --name "Tharushi" --role waiter --by "Kamal Perera"
 pnpm cli user:reset-pin --name "Tharushi" --by "Kamal Perera"
 pnpm cli user:deactivate --name "Tharushi" --by "Kamal Perera"
+pnpm cli device:list                                             # paired and waiting devices
+pnpm cli device:revoke --name "Waiter tablet 3" --by "Kamal Perera"  # unpair a lost device
 ```

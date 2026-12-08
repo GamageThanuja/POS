@@ -5,7 +5,7 @@ Tick `[x]` when an item is done and tested. Each milestone ends with its **Defin
 
 ## Next steps
 
-- M1 done on `phase-1-pos`, waiting for owner review. Next: M2 auth and devices (SECURITY DEFINER resolvers for device/session tokens, PIN login W1, approvals W6).
+- M2 (auth and devices) done on `phase-1-pos`, review fixes included, waiting for owner review. Next: M3 shifts and cash (open/close shift, drops, payouts, X/shift reports).
 - Owner action: add the Chrome DevTools MCP server (see M0 below).
 
 ## Owner decisions
@@ -46,14 +46,14 @@ Tick `[x]` when an item is done and tested. Each milestone ends with its **Defin
 
 ## M2 — Auth and devices (URS §3; W1, W6)
 
-- [ ] PIN login (argon2id + HMAC lookup), lockout after 5 tries per device (NFR-06)
-- [ ] DB sessions, httpOnly/Secure/SameSite=Strict cookies, CSRF, idle lock 2 min (FR-USR-02)
-- [ ] Device registration/pairing approved by manager PIN
-- [ ] Server-side role permissions with limits (FR-USR-04)
-- [ ] Inline manager approvals, single-use action-bound tokens (FR-USR-05, -06)
-- [ ] Clock in/out (FR-USR-07)
-- [ ] Audit log writer (FR-RPT-02, -03)
-- [ ] Tests incl. authorization matrix scaffold
+- [x] PIN login (argon2id + HMAC lookup), lockout after 5 tries per device (NFR-06)
+- [x] DB sessions, httpOnly/Secure/SameSite=Strict cookies, CSRF, idle lock 2 min (FR-USR-02)
+- [x] Device registration/pairing approved by manager PIN
+- [x] Server-side role permissions with limits (FR-USR-04)
+- [x] Inline manager approvals, single-use action-bound tokens (FR-USR-05, -06)
+- [x] Clock in/out (FR-USR-07)
+- [x] Audit log writer (FR-RPT-02, -03)
+- [x] Tests incl. authorization matrix scaffold
 
 ## M3 — Shifts and cash (URS §12, §17; W2, W12, P2)
 

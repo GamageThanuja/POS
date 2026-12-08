@@ -1,5 +1,57 @@
 # Changelog
 
+## M2: Auth and devices (2026-12-08)
+
+### Built
+
+- **Device pairing** (`/device`, prompt §5.2): a new browser registers as a pending device. A manager then approves it on the same screen with their PIN and picks its counter or station. The device token rotates on approval. Pairing is rate-limited per address and capped at 20 waiting devices per outlet. `pnpm cli device:list` / `device:revoke` unpair a lost device and end its sessions.
+- **W1 PIN login** (`/login`): argon2id PIN plus the per-outlet HMAC lookup key, with a constant-time miss. 5 wrong PINs on a device lock its PIN pad for 5 minutes; this counts every PIN typed there (login, clock, approvals, pairing) and survives reloads. A PIN set by a manager must be replaced at first login, and PINs stay unique per outlet.
+- **Sessions:** stored in the database, bound to the device cookie (a copied session cookie is useless elsewhere), one person per device. They end after the idle time plus a 60 s grace (not on KDS) or after 14 h. CSRF tokens are required on every session mutation. Every mutation must be same-origin JSON.
+- **Idle lock** (FR-USR-02): after 2 minutes without a tap the screen returns to the PIN pad.
+- **Clock in/out** (FR-USR-07) on the PIN screen, safe against double taps.
+- **Permissions** (FR-USR-04): `authorize()` evaluates the tenant's `role_permissions` (W18) on the server for every action. It allows, refuses, asks for approval, or consumes an approval token.
+- **Manager approvals** (FR-USR-05, -06; W6):
+  - `POST /api/approvals` checks the manager's PIN and role limits;
+  - it issues a 2-minute single-use token bound to the exact action (canonical payload hash), the requesting user and the device;
+  - `useApproval()` and the W6 dialog run the inline flow.
+- **Audit log** (FR-RPT-02) for login, failed login, lockout, logout (manual or idle), PIN change, device registered/approved/refused/revoked, clock in/out, approvals granted and refused.
+- **Realtime:** Socket.IO handshakes are authenticated from the same session and device cookies. Rooms come from the device.
+- `/status` keeps the M0 system status page.
+
+### How to test
+
+```bash
+pnpm db:test:up
+pnpm --filter web test        # 57 tests: auth integration + authorization matrix (every route × role)
+pnpm --filter realtime test   # handshake accepted/refused cases
+pnpm dev && pnpm test:e2e     # pairing, login/lock, lockout, idle lock, clock in/out
+E2E_BASE_URL=https://localhost pnpm test:e2e   # the same against the Docker stack
+```
+
+By hand: open `https://localhost`, name the device, choose "Cashier terminal" and Counter 1, and approve with the manager PIN 2222. Then log in with 3333.
+
+### Review fixes
+
+Fresh-eyes review (commit e383605):
+
+- **Lockout reset by any correct PIN:** failures now count in a 15-minute window. Only a PIN that grants something refunds its own attempt.
+- **"Whose PIN" oracle:** a real PIN that can't approve (W6 or pairing), or the requester's own PIN, gets the same answer as a wrong PIN and counts towards the lockout.
+- **Pairing brute force:** per-IP PIN rate limit, plus a per-outlet pause after 10 wrong pairing PINs in 15 minutes, across all pending devices.
+- **Parallel guesses:** an attempt is reserved atomically before the argon2 verify, so concurrent requests can't get past the limit.
+- **Idle mismatch:** the client sends a heartbeat (at most every 30 s) while the screen is in use.
+- **KDS idle exemption:** applies only to the kitchen role on a KDS device, in both web and realtime.
+- **Concurrent logins:** the device row is locked, leaving one open session per device.
+- **PIN-change race:** a unique violation is answered with `pin_taken`, not a 500.
+- **Origin check:** compared with `APP_URL`'s origin; `next dev` may also use its own host.
+- **Audit:** `auth.login` carries the session id; replaced and idle-ended sessions are audited as `auth.logout`.
+- **Tests:** regression tests #1–#9 are in `auth.test.ts`.
+
+### Known gaps
+
+- The W6 approval dialog has no consumer until M3 (cash drops and payouts), where its E2E test lands. The approval API and token consumption are covered by integration tests.
+- The W1 "Printers OK" pill comes with the print agent (M7). A realtime socket of a locked session stays connected until it reconnects. Events carry ids only, so no data leaks.
+- Revoking devices is CLI-only until the W21 back office (Phase 2).
+
 ## M1: Data and core (2026-12-08)
 
 ### Built
