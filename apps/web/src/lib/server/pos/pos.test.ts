@@ -426,6 +426,43 @@ describe.skipIf(!enabled)("POS1 orders and payment (integration)", () => {
     expect(late.json.error.message).toMatch(/already voided/);
   });
 
+  it("voiding the last item closes the empty order and frees its table (owner 2026-12-09)", async () => {
+    const manager = new TestClient();
+    await manager.enrol();
+    await manager.login(MANAGER);
+    const table = await freeTable(manager);
+    const a = await create(manager, {
+      type: "dine_in",
+      tableId: table.id,
+      lines: [line("SP01"), line("DS01")],
+    });
+    const [first, second] = a.json.lines.map((l: { id: string }) => l.id) as [string, string];
+    const one = await manager.call(voidLineRoute, "", {
+      params: { id: a.json.id },
+      body: { version: a.json.version, lineId: first, reason: "Wrong item", made: false },
+    });
+    expect(one.status, JSON.stringify(one.json)).toBe(200);
+    expect(one.json.status).toBe("open");
+    const last = await manager.call(voidLineRoute, "", {
+      params: { id: a.json.id },
+      body: { version: one.json.version, lineId: second, reason: "Wrong item", made: true },
+    });
+    expect(last.status, JSON.stringify(last.json)).toBe(200);
+    expect(last.json.status).toBe("voided");
+    const [o] = await q<{ status: string; void_reason: string }>(
+      sql`select status, void_reason from orders where id = ${a.json.id}`,
+    );
+    expect(o).toMatchObject({ status: "voided", void_reason: "Wrong item" });
+    const [t] = await q<{ status: string }>(
+      sql`select status from dining_tables where id = ${table.id}`,
+    );
+    expect(t!.status).toBe("free");
+    const audit = await q<{ action: string }>(
+      sql`select action from audit_log where entity_id = ${a.json.id} and action = 'order.voided'`,
+    );
+    expect(audit).toHaveLength(1);
+  });
+
   it("lists running orders with their totals, and writes the audit trail", async () => {
     const a = await create(cashier, {
       type: "takeaway",

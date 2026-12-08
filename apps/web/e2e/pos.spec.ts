@@ -138,8 +138,10 @@ test("a waiter's void needs a manager PIN (W6)", async ({ page }) => {
   const pad = page.getByRole("group", { name: "Manager PIN keypad" });
   for (const d of "2222") await pad.getByRole("button", { name: d, exact: true }).click();
   await page.getByRole("button", { name: "Approve" }).click();
-  // No success banner (owner 2026-12-09): the line itself shows VOID.
-  await expect(order(page).getByText("VOID", { exact: true })).toBeVisible();
+  // Voiding the only item closes the empty order and the cart starts fresh (owner 2026-12-09).
+  await expect(page.getByText(/^Order \d+ voided$/)).toBeVisible();
+  await expect(order(page).getByText("Crab Soup")).toHaveCount(0);
+  await expect(page.getByTestId("order-title")).not.toContainText(/Order \d+/);
   await expect(page.getByTestId("total")).toHaveText("Rs. 0.00");
   expect(problems).toEqual([]);
 });

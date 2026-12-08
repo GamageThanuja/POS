@@ -624,6 +624,32 @@ export async function voidLine(
       made: input.made,
     },
   });
+  // Owner 2026-12-09: voiding the last item closes the now-empty order (same reason and
+  // approval, one transaction) and frees its table, so the cart starts fresh.
+  const [left] = await tx.execute<{ live: number; billed: number }>(sql`
+    select (select count(*)::int from order_lines where order_id = ${o.id} and status <> 'voided') as live,
+           (select count(*)::int from bills where order_id = ${o.id} and status in ('open', 'paid')) as billed`);
+  if (left && left.live === 0 && left.billed === 0) {
+    await tx.execute(sql`
+      update orders set status = 'voided', void_reason = ${input.reason}, voided_by = ${s.user.id},
+             closed_at = now(), version = version + 1, updated_by = ${s.user.id}
+      where id = ${o.id}`);
+    await freeTable(tx, s, o);
+    await writeAudit(tx, auditActor(s), {
+      action: "order.voided",
+      entityType: "order",
+      entityId: o.id,
+      approverId,
+      before: { status: "open" },
+      after: {
+        status: "voided",
+        reason: input.reason,
+        made: input.made,
+        lines: 0,
+        lastLine: line.id,
+      },
+    });
+  }
 }
 
 type VoidableLine = {
