@@ -92,12 +92,21 @@ export async function writeTemplate(file: string): Promise<void> {
   else await wb.xlsx.writeFile(file);
 }
 
+/** Spreadsheet formula injection guard: text starting with = + - @ is written as plain text. */
+export function safeCell(value: string): string {
+  return /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+}
+
 export async function writeErrorReport(file: string, rows: readonly CheckedRow[]): Promise<void> {
   const wb = new ExcelJS.Workbook();
   const ws = wb.addWorksheet("Errors");
   ws.addRow(["Row", ...TEMPLATE_COLUMNS, "Problem"]);
   for (const r of rows.filter((x) => x.status === "error")) {
-    ws.addRow([r.row, ...TEMPLATE_COLUMNS.map((c) => r.raw[c] ?? ""), r.messages.join("; ")]);
+    ws.addRow([
+      r.row,
+      ...TEMPLATE_COLUMNS.map((c) => safeCell(r.raw[c] ?? "")),
+      safeCell(r.messages.join("; ")),
+    ]);
   }
   if (extname(file).toLowerCase() === ".csv") await wb.csv.writeFile(file);
   else await wb.xlsx.writeFile(file);

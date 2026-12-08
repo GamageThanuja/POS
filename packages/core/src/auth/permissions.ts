@@ -129,17 +129,16 @@ export function checkPermission(
   const rule = matrix[role][permission];
   if (!rule || rule.mode === "deny") return "deny";
   if (rule.mode === "approval") return "approval";
-  if (rule.limitPercent !== undefined && ctx.percent !== undefined) {
+  // A limited rule fails closed: without the value to compare, a manager must approve.
+  // Amount discounts are converted to a percent of their base by the caller.
+  if (rule.limitPercent !== undefined) {
+    if (ctx.percent === undefined) return "approval";
     const asked = toRatio(ctx.percent);
     const limit = toRatio(rule.limitPercent);
     if (asked.num * limit.den > limit.num * asked.den) return "approval";
   }
-  if (
-    rule.limitMinor !== undefined &&
-    ctx.amountMinor !== undefined &&
-    ctx.amountMinor > rule.limitMinor
-  ) {
-    return "approval";
+  if (rule.limitMinor !== undefined) {
+    if (ctx.amountMinor === undefined || ctx.amountMinor > rule.limitMinor) return "approval";
   }
   return "allow";
 }

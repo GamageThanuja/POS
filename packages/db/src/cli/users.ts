@@ -10,22 +10,27 @@ import { audit, CliError, inTenant, type Actor, type CliContext } from "./contex
 const ROLES = ["owner", "manager", "cashier", "waiter", "kitchen"] as const;
 type RoleCode = (typeof ROLES)[number];
 
+/** True when another user already has this PIN at any of `outletIds`. */
 async function pinTaken(
   tx: Transaction,
   ctx: CliContext,
   pin: string,
   exceptUser?: string,
+  outletIds: readonly string[] = [ctx.outletId],
 ): Promise<boolean> {
-  const rows = await tx
-    .select({ userId: s.userOutlets.userId })
-    .from(s.userOutlets)
-    .where(
-      and(
-        eq(s.userOutlets.outletId, ctx.outletId),
-        eq(s.userOutlets.pinLookup, pinLookupKey(ctx.env.PIN_PEPPER, ctx.outletId, pin)),
-      ),
-    );
-  return rows.some((r) => r.userId !== exceptUser);
+  for (const outletId of outletIds) {
+    const rows = await tx
+      .select({ userId: s.userOutlets.userId })
+      .from(s.userOutlets)
+      .where(
+        and(
+          eq(s.userOutlets.outletId, outletId),
+          eq(s.userOutlets.pinLookup, pinLookupKey(ctx.env.PIN_PEPPER, outletId, pin)),
+        ),
+      );
+    if (rows.some((r) => r.userId !== exceptUser)) return true;
+  }
+  return false;
 }
 
 /** A random 4-digit PIN not used by anyone else at the outlet ("auto-generated", W18). */
@@ -34,24 +39,33 @@ async function choosePin(
   ctx: CliContext,
   requested: string | undefined,
   exceptUser?: string,
+  outletIds: readonly string[] = [ctx.outletId],
 ): Promise<string> {
   if (requested !== undefined) {
     if (!isValidPin(requested)) throw new CliError("A PIN must be 4 to 6 digits");
-    if (await pinTaken(tx, ctx, requested, exceptUser))
+    if (await pinTaken(tx, ctx, requested, exceptUser, outletIds))
       throw new CliError("That PIN is already used at this outlet");
     return requested;
   }
   for (let i = 0; i < 50; i++) {
     const pin = String(randomInt(0, 10_000)).padStart(4, "0");
-    if (!(await pinTaken(tx, ctx, pin, exceptUser))) return pin;
+    if (!(await pinTaken(tx, ctx, pin, exceptUser, outletIds))) return pin;
   }
   throw new CliError("Could not find a free 4-digit PIN; pass --pin with 5 or 6 digits");
 }
 
+/** Managers manage cashiers, waiters and kitchen staff; only the owner manages owners and managers. */
+function assertCanManage(actor: Actor, targetRole: string): void {
+  if (["owner", "manager"].includes(targetRole) && actor.role !== "owner") {
+    throw new CliError(`Only the owner can manage ${targetRole} accounts`);
+  }
+}
+
 async function findUser(tx: Transaction, ctx: CliContext, name: string) {
   const rows = await tx
-    .select({ id: s.users.id, name: s.users.name, status: s.users.status })
+    .select({ id: s.users.id, name: s.users.name, status: s.users.status, role: s.roles.code })
     .from(s.users)
+    .innerJoin(s.roles, eq(s.roles.id, s.users.roleId))
     .where(and(eq(s.users.tenantId, ctx.tenantId), eq(s.users.name, name)));
   if (rows.length === 0) throw new CliError(`No user named "${name}"`);
   if (rows.length > 1) throw new CliError(`Several users are named "${name}"`);
@@ -80,8 +94,7 @@ export async function addUser(
 ): Promise<{ pin: string }> {
   if (!ROLES.includes(input.role as RoleCode))
     throw new CliError(`Role must be one of ${ROLES.join(", ")}`);
-  if (input.role === "owner" && actor.role !== "owner")
-    throw new CliError("Only the owner can add an owner");
+  assertCanManage(actor, input.role);
   if (!input.name.trim()) throw new CliError("Name is required");
   return inTenant(ctx, async (tx) => {
     const dup = await tx
@@ -130,15 +143,24 @@ export async function resetPin(
 ): Promise<{ pin: string }> {
   return inTenant(ctx, async (tx) => {
     const user = await findUser(tx, ctx, name);
-    const pin = await choosePin(tx, ctx, requested, user.id);
+    assertCanManage(actor, user.role);
+    // The PIN hash is per user, so the lookup key changes at every outlet they work at.
+    const outlets = await tx
+      .select({ outletId: s.userOutlets.outletId })
+      .from(s.userOutlets)
+      .where(eq(s.userOutlets.userId, user.id));
+    const outletIds = outlets.map((o) => o.outletId);
+    const pin = await choosePin(tx, ctx, requested, user.id, outletIds);
     await tx
       .update(s.users)
       .set({ pinHash: await hashPin(pin), mustChangePin: true, updatedBy: actor.id })
       .where(eq(s.users.id, user.id));
-    await tx
-      .update(s.userOutlets)
-      .set({ pinLookup: pinLookupKey(ctx.env.PIN_PEPPER, ctx.outletId, pin) })
-      .where(and(eq(s.userOutlets.userId, user.id), eq(s.userOutlets.outletId, ctx.outletId)));
+    for (const outletId of outletIds) {
+      await tx
+        .update(s.userOutlets)
+        .set({ pinLookup: pinLookupKey(ctx.env.PIN_PEPPER, outletId, pin) })
+        .where(and(eq(s.userOutlets.userId, user.id), eq(s.userOutlets.outletId, outletId)));
+    }
     // Lock out any existing sessions of that user.
     await tx
       .update(s.sessions)
@@ -156,6 +178,7 @@ export async function deactivateUser(ctx: CliContext, actor: Actor, name: string
   await inTenant(ctx, async (tx) => {
     const user = await findUser(tx, ctx, name);
     if (user.id === actor.id) throw new CliError("You cannot deactivate yourself");
+    assertCanManage(actor, user.role);
     if (user.status === "inactive") throw new CliError(`${name} is already inactive`);
     await tx
       .update(s.users)

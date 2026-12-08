@@ -20,6 +20,11 @@ function expectExact(bill: TotalsResult, parts: SplitPart[]) {
     expect(sumMinor(parts.map((p) => p.taxMinor[t.id] ?? 0n))).toBe(t.amountMinor);
   }
   for (const p of parts) {
+    // Every part must satisfy the bills/bill_lines CHECK constraints (net = gross − discount).
+    expect(p.netMinor).toBe(p.subtotalMinor - p.discountMinor);
+    for (const l of p.lines) {
+      expect(l.netMinor).toBe(l.grossMinor - l.lineDiscountMinor - l.billDiscountMinor);
+    }
     expect(p.totalMinor).toBe(
       p.netMinor +
         p.serviceChargeMinor +
@@ -126,6 +131,31 @@ describe("split by seat (FR-BIL-04)", () => {
   });
 });
 
+describe("regression: review M1 #1", () => {
+  it("keeps net = gross − discount on each part of a discounted line split three ways", () => {
+    const bill = computeTotals({
+      orderType: "takeaway",
+      lines: [
+        {
+          id: "a",
+          qtyMilli: 1000n,
+          unitPriceMinor: 101n,
+          taxGroupId: "NONE",
+          discount: { kind: "amount", amountMinor: 1n },
+        },
+      ],
+      config: { ...seedConfig, roundingIncrementMinor: 1n },
+    });
+    const parts = splitBill(
+      bill,
+      [0, 1, 2].map((part) => ({ lineId: "a", part, weight: 1n })),
+      3,
+      1n,
+    );
+    expectExact(bill, parts);
+  });
+});
+
 describe("delivery charge in a split", () => {
   it("follows the parts' net value", () => {
     const bill = computeTotals({
@@ -164,7 +194,15 @@ describe("splitBill invariants (property)", () => {
         (ls, delivery) => {
           const bill = computeTotals({
             orderType: "delivery",
-            lines: ls.map((l, i) => fixtureLine(String(i), l.qty, l.price)),
+            lines: ls.map((l, i) =>
+              fixtureLine(String(i), l.qty, l.price, {
+                discount:
+                  i % 2
+                    ? { kind: "amount", amountMinor: BigInt(l.qty) }
+                    : { kind: "percent", percent: "7.5" },
+              }),
+            ),
+            billDiscount: { kind: "amount", amountMinor: 333n },
             deliveryChargeMinor: BigInt(delivery) * 100n,
             config: {
               ...seedConfig,

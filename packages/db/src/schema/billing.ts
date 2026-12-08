@@ -387,7 +387,10 @@ export const tips = pgTable(
     amountMinor: money().notNull(),
     ...timestamps,
   },
-  (t) => [check("tips_amount_check", sql`${t.amountMinor} > 0`)],
+  (t) => [
+    check("tips_amount_check", sql`${t.amountMinor} > 0`),
+    index("tips_bill_idx").on(t.billId),
+  ],
 );
 
 /** FR-VOID-04: refunds come out of the current shift. */
@@ -423,6 +426,8 @@ export const refunds = pgTable(
   (t) => [
     check("refunds_amount_check", sql`${t.amountMinor} > 0`),
     index("refunds_day_idx").on(t.businessDayId),
+    index("refunds_bill_idx").on(t.billId),
+    index("refunds_shift_idx").on(t.shiftId),
   ],
 );
 
@@ -513,7 +518,7 @@ export const numberSequences = pgTable(
     ...timestamps,
   },
   (t) => [
-    uniqueIndex("number_sequences_scope_key_uq").on(t.scopeId, t.key),
+    uniqueIndex("number_sequences_tenant_scope_key_uq").on(t.tenantId, t.scopeId, t.key),
     check("number_sequences_next_check", sql`${t.nextValue} > 0`),
   ],
 );

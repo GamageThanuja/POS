@@ -44,12 +44,12 @@ export interface SplitPart {
   totalMinor: bigint;
 }
 
-type Component = Exclude<keyof LineTotals, "id" | "taxMinor">;
+type Component = Exclude<keyof LineTotals, "id" | "taxMinor" | "netMinor">;
+/** Net is not allocated on its own: it is gross − discounts per share, so every part keeps that identity. */
 const COMPONENTS: Component[] = [
   "grossMinor",
   "lineDiscountMinor",
   "billDiscountMinor",
-  "netMinor",
   "serviceChargeMinor",
 ];
 
@@ -115,7 +115,7 @@ export function splitBill(
         grossMinor: split.grossMinor[k]!,
         lineDiscountMinor: split.lineDiscountMinor[k]!,
         billDiscountMinor: split.billDiscountMinor[k]!,
-        netMinor: split.netMinor[k]!,
+        netMinor: split.grossMinor[k]! - split.lineDiscountMinor[k]! - split.billDiscountMinor[k]!,
         serviceChargeMinor: split.serviceChargeMinor[k]!,
         taxMinor,
       });

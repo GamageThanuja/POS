@@ -20,11 +20,23 @@
 
 ```bash
 pnpm db:test:up
-pnpm --filter @pos/core test        # 216 tests, 100% coverage
-pnpm --filter @pos/db test          # 39 integration tests on PostgreSQL 18
+pnpm --filter @pos/core test        # 219 tests, 100% coverage
+pnpm --filter @pos/db test          # 45 integration tests on PostgreSQL 18
 pnpm db:migrate && pnpm db:seed     # twice: nothing changes the second time
 pnpm cli menu:template menu.xlsx && pnpm cli menu:import menu.xlsx --dry-run
 ```
+
+### Review fixes
+
+A fresh-eyes review found 2 high and 4 medium issues. All are fixed with regression tests (see `docs/plans/M1.md`, "Review"):
+
+- split-part net invariant
+- CLI owner takeover
+- case-insensitive item codes
+- tenant-scoped foreign keys (172)
+- period lock on journal lines
+- refund delivery part and sum check
+- limits that fail closed
 
 ### Known gaps
 

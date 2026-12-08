@@ -30,7 +30,9 @@ describe("W18 matrix", () => {
     expect(checkPermission(M, "cashier", "order.open_item", { amountMinor: 500_100n })).toBe(
       "approval",
     );
-    expect(checkPermission(M, "cashier", "order.open_item")).toBe("allow");
+    // Fails closed without the amount (review M1 #7).
+    expect(checkPermission(M, "cashier", "order.open_item")).toBe("approval");
+    expect(checkPermission(M, "cashier", "order.discount")).toBe("approval");
   });
 
   it("void after sending: waiter/cashier PIN, manager yes", () => {

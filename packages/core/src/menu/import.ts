@@ -124,14 +124,15 @@ function closest(value: string, names: readonly string[]): string | null {
   return best;
 }
 
-/** "1,250.00", "1250" → minor units; null when not a valid non-negative amount with ≤ 2 decimals. */
+/**
+ * "1,250.00", "1250" → minor units; null when not a valid non-negative amount
+ * with ≤ 2 decimals. Commas are accepted only as thousands separators, so a
+ * European "12,50" is rejected instead of becoming Rs. 1,250.
+ */
 export function parsePriceMinor(text: string): bigint | null {
-  const t = text
-    .replace(/,/g, "")
-    .replace(/^rs\.?\s*/i, "")
-    .trim();
-  if (!/^\d+(\.\d{1,2})?$/.test(t)) return null;
-  const r = parseDecimal(t);
+  const t = text.replace(/^rs\.?\s*/i, "").trim();
+  if (!/^(\d+|\d{1,3}(,\d{3})+)(\.\d{1,2})?$/.test(t)) return null;
+  const r = parseDecimal(t.replace(/,/g, ""));
   return (r.num * 100n) / r.den;
 }
 
@@ -258,7 +259,7 @@ export function planMenuImport(
     }
 
     const item: ImportItem = {
-      code,
+      code: current?.code ?? code,
       name,
       ticketName: cell(raw, "Ticket name") || null,
       category,

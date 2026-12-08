@@ -146,6 +146,8 @@ export const menuItems = pgTable(
   },
   (t) => [
     uniqueIndex("menu_items_outlet_code_uq").on(t.outletId, t.code),
+    // Codes are matched case-insensitively by the import (W16); never allow KT01 and kt01.
+    uniqueIndex("menu_items_outlet_code_ci_uq").on(t.outletId, sql`lower(${t.code})`),
     check("menu_items_price_check", sql`${t.priceMinor} >= 0`),
     index("menu_items_category_idx").on(t.categoryId),
   ],

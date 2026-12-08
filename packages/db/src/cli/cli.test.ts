@@ -14,6 +14,7 @@ import {
   checkImport,
   formatPlan,
   readRows,
+  safeCell,
   writeErrorReport,
   writeTemplate,
 } from "./menu";
@@ -141,6 +142,9 @@ describe.skipIf(!adminUrl)("pnpm cli (integration)", () => {
       const errorsFile = join(dir, "errors.csv");
       await writeErrorReport(errorsFile, check.rows);
       expect((await readRows(errorsFile)).map((r) => r.Code)).toEqual(["DS07", "BR20"]);
+      expect(safeCell('=HYPERLINK("x")')).toBe('\'=HYPERLINK("x")');
+      expect(safeCell("@SUM(A1)")).toBe("'@SUM(A1)");
+      expect(safeCell("Kottu")).toBe("Kottu");
 
       await applyImport(ctx, manager, rows, options);
       expect((await price())[0]!.p).toBe(125_000n);
@@ -225,13 +229,31 @@ describe.skipIf(!adminUrl)("pnpm cli (integration)", () => {
       ).toBe("123456");
     });
 
+    it("managers cannot take over owner or manager accounts (review M1 #2)", async () => {
+      await expect(resetPin(ctx, manager, "Ruwan Fernando")).rejects.toThrow(/Only the owner/);
+      await expect(deactivateUser(ctx, manager, "Ruwan Fernando")).rejects.toThrow(
+        /Only the owner/,
+      );
+      const owner = await authenticate(withPin("1111"), "Ruwan Fernando");
+      const { pin } = await resetPin(ctx, owner, "Kamal Perera");
+      expect(pin).toMatch(/^\d{4}$/);
+      manager = await authenticate(withPin(pin), "Kamal Perera");
+    });
+
+    it("records failed CLI logins in the audit log", async () => {
+      const before = (await audits("cli.auth_failed")).length;
+      await expect(authenticate(withPin("0000"), "Kamal Perera")).rejects.toThrow(/Not authorised/);
+      expect((await audits("cli.auth_failed")).length).toBe(before + 1);
+    });
+
     it("resets a PIN and revokes sessions; deactivates leavers but keeps history", async () => {
       const { pin } = await resetPin(ctx, manager, "Tharushi");
       const [u] = await inTenant(ctx, (tx) =>
         tx.select().from(s.users).where(eq(s.users.name, "Tharushi")),
       );
       expect(await verifyPin(u!.pinHash, pin)).toBe(true);
-      expect(await audits("user.pin_reset")).toHaveLength(1);
+      // One from the owner resetting the manager above, one here.
+      expect(await audits("user.pin_reset")).toHaveLength(2);
 
       await deactivateUser(ctx, manager, "Tharushi");
       const [after] = await inTenant(ctx, (tx) =>

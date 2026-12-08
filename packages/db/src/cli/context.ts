@@ -104,20 +104,37 @@ export async function authenticate(ctx: CliContext, name: string | undefined): P
         pinHash: s.users.pinHash,
         role: s.roles.code,
         status: s.users.status,
+        atOutlet: s.userOutlets.outletId,
       })
       .from(s.users)
       .innerJoin(s.roles, eq(s.roles.id, s.users.roleId))
+      .leftJoin(
+        s.userOutlets,
+        and(eq(s.userOutlets.userId, s.users.id), eq(s.userOutlets.outletId, ctx.outletId)),
+      )
       .where(and(eq(s.users.tenantId, ctx.tenantId), eq(s.users.name, name))),
   );
   const user = rows[0];
   const pin = ctx.env.POS_CLI_PIN ?? (await askHidden(`PIN for ${name}: `));
-  // Same message for every failure, so names can't be probed.
-  if (
-    !user ||
-    user.status !== "active" ||
-    !["owner", "manager"].includes(user.role) ||
-    !(await verifyPin(user.pinHash, pin))
-  ) {
+  // Same message for every failure, so names can't be probed. The approver must work at this outlet.
+  const ok =
+    user !== undefined &&
+    user.status === "active" &&
+    ["owner", "manager"].includes(user.role) &&
+    user.atOutlet !== null &&
+    (await verifyPin(user.pinHash, pin));
+  if (!ok) {
+    await inTenant(ctx, (tx) =>
+      tx.insert(s.auditLog).values({
+        tenantId: ctx.tenantId,
+        outletId: ctx.outletId,
+        userId: user?.id ?? null,
+        action: "cli.auth_failed",
+        entityType: "cli",
+        after: { name },
+        requestId: "cli",
+      }),
+    );
     throw new CliError("Not authorised: an active owner or manager name and PIN are required");
   }
   return { id: user.id, name: user.name, role: user.role };

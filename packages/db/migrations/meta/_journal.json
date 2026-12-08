@@ -29,6 +29,20 @@
       "when": 1796696499394,
       "tag": "0003_fix_journal_balance_trigger",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796697694047,
+      "tag": "0004_review_fixes",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796697722667,
+      "tag": "0005_tenant_fks_and_locks",
+      "breakpoints": true
     }
   ]
 }

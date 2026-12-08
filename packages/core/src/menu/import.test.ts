@@ -220,6 +220,12 @@ describe("planMenuImport — field rules", () => {
     ).toContain("Code KT01 already exists (matching is off)");
   });
 
+  it("matches codes case-insensitively and keeps the stored spelling (review M1 #3)", () => {
+    const r = one(row("kt01", "Chicken Kottu", "Rice & Kottu", "1250"));
+    expect(r.action).toBe("update");
+    expect(r.item!.code).toBe("KT01");
+  });
+
   it("lists active items missing from the file for deactivation when asked", () => {
     const plan = planMenuImport([row("KT01", "Chicken Kottu", "Rice & Kottu", "1200")], lookup, {
       ...options,
@@ -233,6 +239,9 @@ describe("helpers", () => {
   it("prices and distances", () => {
     expect(parsePriceMinor("1,750.00")).toBe(175_000n);
     expect(parsePriceMinor("-5")).toBeNull();
+    expect(parsePriceMinor("12,50")).toBeNull();
+    expect(parsePriceMinor("1,2500")).toBeNull();
+    expect(parsePriceMinor("12,500")).toBe(1_250_000n);
     expect(parsePriceMinor("abc")).toBeNull();
     expect(formatRs(120_000n)).toBe("1,200");
     expect(formatRs(100_050n)).toBe("1,000.50");

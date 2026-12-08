@@ -11,7 +11,11 @@ import * as d from "./data";
  * exist yet. Runs as pos_owner with app.tenant_id set (RLS is forced).
  */
 
-const rs = (n: number) => BigInt(Math.round(n * 100));
+/** Whole rupees → minor units, without floats (seed prices are whole rupees). */
+const rs = (n: number) => {
+  if (!Number.isSafeInteger(n)) throw new RangeError(`Seed price ${n} must be whole rupees`);
+  return BigInt(n) * 100n;
+};
 
 export interface SeedOptions {
   /** PIN_PEPPER (hex), for the per-outlet PIN lookup key. */
@@ -353,8 +357,9 @@ export async function seedPhase1(tx: Transaction, opts: SeedOptions): Promise<Se
     );
     if (pl.markupPercent === 0) continue;
     for (const it of d.items) {
-      // +markup, rounded up to Rs. 10.
-      const price = Math.ceil((it.priceRs * (100 + pl.markupPercent)) / 100 / 10) * 10;
+      // +markup, rounded up to Rs. 10 (integer maths: ceil(p × (100 + m) / 1000) × 10).
+      const markedUp = BigInt(it.priceRs) * BigInt(100 + pl.markupPercent);
+      const price = Number(((markedUp + 999n) / 1000n) * 10n);
       await tx
         .insert(s.priceListItems)
         .values({

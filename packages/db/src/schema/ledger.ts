@@ -92,7 +92,13 @@ export const journalEntries = pgTable(
     ...timestamps,
   },
   (t) => [
-    enumCheck("journal_entries_source_check", t.source, ["z_report", "bill"]),
+    // Corrections are new entries (CLAUDE.md rule 5): reversal or adjustment.
+    enumCheck("journal_entries_source_check", t.source, [
+      "z_report",
+      "bill",
+      "reversal",
+      "adjustment",
+    ]),
     uniqueIndex("journal_entries_source_uq").on(t.source, t.sourceId),
   ],
 );

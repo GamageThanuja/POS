@@ -186,6 +186,50 @@ describe.skipIf(!adminUrl)("Phase 1 schema (integration)", () => {
     });
   });
 
+  describe("tenant-scoped foreign keys (review M1 #4)", () => {
+    it("every single-column FK between tenant tables has a tenant-scoped twin", async () => {
+      const missing = await owner<{ child: string; col: string }[]>`
+        select src.relname as child, att.attname as col
+        from pg_constraint con
+        join pg_class src on src.oid = con.conrelid
+        join pg_class dst on dst.oid = con.confrelid
+        join pg_namespace n on n.oid = src.relnamespace
+        join pg_attribute att on att.attrelid = con.conrelid and att.attnum = con.conkey[1]
+        where con.contype = 'f' and n.nspname = 'public' and array_length(con.conkey, 1) = 1
+          and dst.relname <> 'tenants' and att.attname <> 'tenant_id'
+          and exists (select 1 from pg_attribute a where a.attrelid = con.conrelid and a.attname = 'tenant_id')
+          and exists (select 1 from pg_attribute a where a.attrelid = con.confrelid and a.attname = 'tenant_id')
+          and not exists (
+            select 1 from pg_constraint c2
+            where c2.conrelid = con.conrelid and c2.contype = 'f' and c2.confrelid = con.confrelid
+              and array_length(c2.conkey, 1) = 2 and att.attnum = any(c2.conkey))`;
+      expect(missing).toEqual([]);
+    });
+
+    it("a tenant cannot point its rows at another tenant's parent rows", async () => {
+      await expect(
+        asTenant(
+          TENANT_B,
+          (tx) => tx`insert into registers (tenant_id, outlet_id, code, name, bill_prefix)
+                                      values (${TENANT_B}, ${SEED_OUTLET_ID}, 'X1', 'Sneaky', 'X')`,
+        ),
+      ).rejects.toThrow(/registers_outlet_id_tfk/);
+    });
+
+    it("numbers are per tenant even for the same scope id", async () => {
+      const scope = "019af000-0000-7000-8000-00000000abcd";
+      const a = await asTenant(
+        SEED_TENANT_ID,
+        (tx) => tx<{ n: number }[]>`select app_next_number(${scope}, 'k') n`,
+      );
+      const b = await asTenant(
+        TENANT_B,
+        (tx) => tx<{ n: number }[]>`select app_next_number(${scope}, 'k') n`,
+      );
+      expect([a[0]!.n, b[0]!.n]).toEqual([1, 1]);
+    });
+  });
+
   describe("append-only records (FR-RPT-03)", () => {
     it("the app can insert audit rows but never update or delete them", async () => {
       const [row] = await asTenant(
@@ -333,6 +377,15 @@ describe.skipIf(!adminUrl)("Phase 1 schema (integration)", () => {
   });
 
   describe("constraints", () => {
+    it("refuses two item codes that differ only by case", async () => {
+      await expect(
+        asTenant(
+          SEED_TENANT_ID,
+          (tx) => tx`update menu_items set code = 'kt02' where code = 'KT01'`,
+        ),
+      ).rejects.toThrow(/menu_items_outlet_code_ci_uq/);
+    });
+
     it("rejects money floats-by-mistake and broken invariants", async () => {
       await expect(
         asTenant(

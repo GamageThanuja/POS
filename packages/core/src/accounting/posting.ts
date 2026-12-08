@@ -43,9 +43,13 @@ interface MethodAmount {
 }
 
 export interface RefundPosting extends MethodAmount {
-  /** Income reversed per report group, net of discounts. */
+  /**
+   * Income reversed per report group: the refunded lines' net (after discounts)
+   * minus any inclusive tax inside it, because every tax is reversed in `taxes`.
+   */
   incomeByGroup: readonly { group: string; amountMinor: bigint }[];
   serviceChargeMinor: bigint;
+  deliveryMinor: bigint;
   taxes: readonly { taxId: string; amountMinor: bigint }[];
   /** The refunded share of the bill's rounding (signed like the bill's). */
   roundingMinor: bigint;
@@ -110,8 +114,20 @@ export function buildDayJournal(input: DayPostingInput): JournalLine[] {
 
   // Refunds reverse each part.
   for (const r of input.refunds) {
+    const parts =
+      sumMinor(r.incomeByGroup.map((g) => g.amountMinor)) +
+      r.serviceChargeMinor +
+      r.deliveryMinor +
+      sumMinor(r.taxes.map((t) => t.amountMinor)) +
+      r.roundingMinor;
+    if (parts !== r.amountMinor) {
+      throw new RangeError(
+        `Refund parts (${parts}) do not add up to the refund (${r.amountMinor})`,
+      );
+    }
     for (const g of r.incomeByGroup) post(`sales:${g.group}`, "Refunds", g.amountMinor);
     post("service_charge", "Refunds", r.serviceChargeMinor);
+    post("delivery_income", "Refunds", r.deliveryMinor);
     for (const t of r.taxes) post(`tax:${t.taxId}`, "Refunds", t.amountMinor);
     post("rounding", "Refunds", r.roundingMinor);
     post(methodAccount(r), `Refunds ${r.methodCode}`, -r.amountMinor);

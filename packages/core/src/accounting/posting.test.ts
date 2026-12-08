@@ -90,6 +90,7 @@ describe("buildDayJournal (URS §17)", () => {
           amountMinor: rs(1_298),
           incomeByGroup: [{ group: "Food", amountMinor: rs(1_000) }],
           serviceChargeMinor: rs(100),
+          deliveryMinor: 0n,
           taxes: [{ taxId: "vat", amountMinor: rs(198) }],
           roundingMinor: 0n,
         },
@@ -99,6 +100,7 @@ describe("buildDayJournal (URS §17)", () => {
           amountMinor: rs(10),
           incomeByGroup: [{ group: "Bar", amountMinor: rs(10.3) }],
           serviceChargeMinor: 0n,
+          deliveryMinor: 0n,
           taxes: [],
           roundingMinor: -rs(0.3),
         },
@@ -111,6 +113,25 @@ describe("buildDayJournal (URS §17)", () => {
     expect(find(lines, "cash_drawer", "Refunds CASH")[0]).toMatchObject({ creditMinor: rs(1_298) });
     expect(find(lines, "clearing:CARD", "Refunds CARD")[0]).toMatchObject({ creditMinor: rs(10) });
     expect(checkBalanced(lines).ok).toBe(true);
+  });
+
+  it("refunds delivery and refuses parts that don't add up (review M1 #6)", () => {
+    const refund = {
+      methodCode: "CARD",
+      kind: "non_cash" as const,
+      amountMinor: rs(1_430),
+      incomeByGroup: [{ group: "Food", amountMinor: rs(1_000) }],
+      serviceChargeMinor: 0n,
+      deliveryMinor: rs(250),
+      taxes: [{ taxId: "vat", amountMinor: rs(180) }],
+      roundingMinor: 0n,
+    };
+    const lines = buildDayJournal({ ...empty, refunds: [refund] });
+    expect(find(lines, "delivery_income", "Refunds")[0]).toMatchObject({ debitMinor: rs(250) });
+    expect(checkBalanced(lines).ok).toBe(true);
+    expect(() =>
+      buildDayJournal({ ...empty, refunds: [{ ...refund, amountMinor: rs(1_400) }] }),
+    ).toThrow(/do not add up/);
   });
 
   it("cash drops, pay-ins, payouts by category and shortage (P2 Z: −200 short)", () => {
