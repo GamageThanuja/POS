@@ -16,14 +16,18 @@ import { discountPercent } from "@pos/core/order";
 import { Button } from "@pos/ui/components/button";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  Bike,
   LayoutGrid,
   ListOrdered,
   LogOut,
+  Menu,
   Minus,
   Plus,
   Search,
+  ShoppingBag,
   StickyNote,
   Trash2,
+  UtensilsCrossed,
 } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { ApprovalCancelled, useApproval } from "@/components/approval";
@@ -84,6 +88,12 @@ type Modal =
   | null;
 
 const NEW_ORDER: OrderContext = { type: "takeaway" };
+
+const TYPE_ICON: Record<OrderType, typeof Bike> = {
+  dine_in: UtensilsCrossed,
+  takeaway: ShoppingBag,
+  delivery: Bike,
+};
 
 const ownTableIds = (o: OrderView) => [
   ...(o.table ? [o.table.id] : []),
@@ -1065,16 +1075,21 @@ export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
                 Rs. {rs(totals.totalMinor)}
               </span>
             </div>
-            {/* Owner request 2026-12-09: the order type sits beside More. A sent
-                order keeps its type, so the switch then only shows it. */}
-            <div className="mt-2 grid grid-cols-4 gap-2">
+          </div>
+
+          {/* Owner request 2026-12-09: order type and More as four tiles in
+              their own band under the totals. A sent order keeps its type, so
+              the switch then only shows it. */}
+          <div className="border-t p-3">
+            <div className="grid grid-cols-4 gap-3">
               <div
                 role="radiogroup"
                 aria-label="Order type"
-                className="col-span-3 grid grid-cols-3 gap-2"
+                className="col-span-3 grid grid-cols-3 gap-3"
               >
                 {(["dine_in", "takeaway", "delivery"] as OrderType[]).map((t) => {
                   const on = type === t;
+                  const Icon = TYPE_ICON[t];
                   return (
                     <button
                       key={t}
@@ -1083,23 +1098,24 @@ export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
                       aria-checked={on}
                       disabled={order !== null && !on}
                       onClick={() => !order && chooseType(t)}
-                      className={`min-h-12 rounded-md border-2 px-1 text-sm font-bold disabled:opacity-40 ${
+                      className={`flex min-h-20 flex-col items-center justify-center gap-1.5 rounded-xl border-2 px-1 text-sm font-bold shadow-sm transition active:scale-95 disabled:opacity-40 ${
                         on ? "border-ink bg-ink text-ink-foreground" : "bg-card hover:border-brand"
                       }`}
                     >
+                      <Icon className="size-6" aria-hidden="true" />
                       {TYPE_LABEL[t]}
                     </button>
                   );
                 })}
               </div>
-              <Button
-                variant="outline"
-                size="touch"
-                className="min-h-12 border-2"
+              <button
+                type="button"
                 onClick={() => setModal({ kind: "more" })}
+                className="bg-card hover:border-brand flex min-h-20 flex-col items-center justify-center gap-1.5 rounded-xl border-2 px-1 text-sm font-bold shadow-sm transition active:scale-95"
               >
+                <Menu className="size-6" aria-hidden="true" />
                 More
-              </Button>
+              </button>
             </div>
           </div>
         </section>
