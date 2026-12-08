@@ -6,7 +6,8 @@
   "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
-    "./events": "./src/events.ts"
+    "./events": "./src/events.ts",
+    "./settings": "./src/settings.ts"
   },
   "scripts": {
     "lint": "eslint . --max-warnings=0",
