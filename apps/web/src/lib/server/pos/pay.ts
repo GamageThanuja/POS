@@ -7,6 +7,7 @@ import { sql } from "drizzle-orm";
 import { writeAudit } from "../audit";
 import { auditActor, type SessionCtx } from "../auth/session";
 import { badRequest, conflict, HttpError } from "../http";
+import { amountsFromTotals, insertBill, openSplitParts, type BillAmounts } from "./bills";
 import {
   freeTable,
   lockOrder,
@@ -51,11 +52,27 @@ export async function payOrder(
 
   if (!s.device.registerId)
     throw new HttpError(409, "conflict", "Payments are taken on a counter terminal.");
-  const o = await lockOrder(tx, s, orderId, input.version);
-  const lines = await orderLines(tx, o.id);
-  const live = lines.filter((l) => l.status !== "voided");
-  if (live.length === 0) throw conflict("There is nothing to pay on this order. Void it instead.");
-  const totals = await orderTotals(tx, s.outletId, o, lines);
+  const o = await lockOrder(tx, s, orderId, input.version, { split: true });
+  const parts = await openSplitParts(tx, o.id);
+
+  // What is being paid: one part of a split (FR-BIL-02, -03) or the whole order.
+  let due: bigint;
+  let part: { id: string; split_part: number } | null = null;
+  let whole: BillAmounts | null = null;
+  if (input.billId) {
+    const p = parts.find((x) => x.id === input.billId);
+    if (!p) throw conflict("That part is already paid or no longer exists. Reloaded.");
+    part = p;
+    due = BigInt(p.total_minor);
+  } else {
+    if (parts.length > 0) throw conflict("The bill is split: pay each part.");
+    const lines = await orderLines(tx, o.id);
+    const live = lines.filter((l) => l.status !== "voided");
+    if (live.length === 0)
+      throw conflict("There is nothing to pay on this order. Void it instead.");
+    whole = amountsFromTotals(await orderTotals(tx, s.outletId, o, lines), live);
+    due = whole.totalMinor;
+  }
 
   const methodIds = [...new Set(input.tenders.map((t) => t.methodId))];
   const methods = await tx.execute<Method>(sql`
@@ -84,7 +101,7 @@ export async function payOrder(
     throw badRequest("Enter cash once, as the total handed over");
 
   const settled = settle(
-    totals.totalMinor,
+    due,
     tenders.map((t) => ({ methodCode: t.method.code, kind: t.method.kind, amountMinor: t.amount })),
   );
   if (!settled.ok)
@@ -98,7 +115,7 @@ export async function payOrder(
   if (cash && settled.value.cashAppliedMinor === 0n)
     throw badRequest("Cash isn't needed: the other payments already cover the total");
 
-  const dayId = await openDay(tx, s.outletId, s.user.id);
+  await openDay(tx, s.outletId, s.user.id);
   const [reg] = await tx.execute<{ bill_prefix: string }>(
     sql`select bill_prefix from registers where id = ${s.device.registerId}`,
   );
@@ -107,42 +124,29 @@ export async function payOrder(
   );
   const number = formatBillNumber(reg!.bill_prefix, seq!.n);
 
-  const [bill] = await tx.execute<{ id: string }>(sql`
-    insert into bills (tenant_id, outlet_id, order_id, business_day_id, register_id, kind, number, status,
-                       guests, subtotal_minor, discount_minor, net_minor, service_charge_minor,
-                       exclusive_tax_minor, inclusive_tax_minor, delivery_charge_minor, rounding_minor,
-                       total_minor, issued_by, paid_at, client_id, created_by, updated_by)
-    values (app_tenant_id(), ${s.outletId}, ${o.id}, ${dayId}, ${s.device.registerId}, 'final', ${number}, 'paid',
-            ${o.guests ?? 0}, ${totals.subtotalMinor}, ${totals.discountMinor}, ${totals.netMinor},
-            ${totals.serviceChargeMinor}, ${totals.exclusiveTaxMinor}, ${totals.inclusiveTaxMinor},
-            ${totals.deliveryChargeMinor}, ${totals.roundingMinor}, ${totals.totalMinor}, ${s.user.id},
-            now(), ${input.clientId}, ${s.user.id}, ${s.user.id})
-    returning id`);
-  const billId = bill!.id;
+  let billId: string;
+  if (part) {
+    // The unpaid part becomes the final bill (FR-BIL-13: numbered when paid).
+    await tx.execute(sql`
+      update bills set kind = 'final', number = ${number}, status = 'paid', paid_at = now(),
+             register_id = ${s.device.registerId}, issued_by = ${s.user.id}, client_id = ${input.clientId},
+             updated_by = ${s.user.id}
+      where id = ${part.id}`);
+    billId = part.id;
+  } else {
+    await tx.execute(sql`
+      update bills set status = 'replaced', updated_by = ${s.user.id}
+      where order_id = ${o.id} and kind = 'pre_bill' and status = 'open'`);
+    billId = await insertBill(tx, s, o, whole!, {
+      kind: "final",
+      status: "paid",
+      number,
+      registerId: s.device.registerId,
+      clientId: input.clientId,
+      splitPart: null,
+    });
+  }
 
-  const inclusive = new Set(totals.taxes.filter((t) => t.inclusive).map((t) => t.id));
-  const lineById = new Map(live.map((l) => [l.id, l]));
-  for (const t of totals.lines) {
-    const l = lineById.get(t.id)!;
-    const taxes = Object.entries(t.taxMinor);
-    const exclusiveTax = taxes.filter(([id]) => !inclusive.has(id)).reduce((a, [, v]) => a + v, 0n);
-    const inclusiveTax = taxes.filter(([id]) => inclusive.has(id)).reduce((a, [, v]) => a + v, 0n);
-    await tx.execute(sql`
-      insert into bill_lines (tenant_id, bill_id, order_line_id, name, quantity, unit_price_minor, gross_minor,
-                              discount_minor, net_minor, service_charge_minor, tax_minor, inclusive_tax_minor,
-                              report_group, created_by, updated_by)
-      values (app_tenant_id(), ${billId}, ${l.id}, ${l.name}, ${l.quantity}, ${l.unit_price_minor},
-              ${t.grossMinor}, ${t.lineDiscountMinor + t.billDiscountMinor}, ${t.netMinor},
-              ${t.serviceChargeMinor}, ${exclusiveTax}, ${inclusiveTax}, ${l.report_group},
-              ${s.user.id}, ${s.user.id})`);
-  }
-  for (const t of totals.taxes.filter((x) => x.baseMinor > 0n)) {
-    await tx.execute(sql`
-      insert into bill_taxes (tenant_id, bill_id, tax_id, name, rate_percent, inclusive, base_minor, amount_minor,
-                              created_by, updated_by)
-      values (app_tenant_id(), ${billId}, ${t.id}, ${t.name}, ${t.ratePercent}, ${t.inclusive}, ${t.baseMinor},
-              ${t.amountMinor}, ${s.user.id}, ${s.user.id})`);
-  }
   for (const t of tenders) {
     const isCash = t.method.kind === "cash";
     const applied = isCash ? settled.value.cashAppliedMinor : t.amount;
@@ -154,10 +158,17 @@ export async function payOrder(
               ${t.reference}, ${t.cardLast4}, ${s.user.id}, ${s.user.id}, ${s.user.id})`);
   }
 
-  await tx.execute(sql`
-    update orders set status = 'paid', closed_at = now(), version = version + 1, updated_by = ${s.user.id}
-    where id = ${o.id}`);
-  await freeTable(tx, s, o);
+  // The order closes when nothing is left to pay (FR-BIL-10).
+  const left = part ? parts.filter((p) => p.id !== part.id).length : 0;
+  if (left === 0) {
+    await tx.execute(sql`
+      update orders set status = 'paid', closed_at = now(), version = version + 1, updated_by = ${s.user.id}
+      where id = ${o.id}`);
+    await freeTable(tx, s, o);
+  } else {
+    await tx.execute(sql`
+      update orders set version = version + 1, updated_by = ${s.user.id} where id = ${o.id}`);
+  }
   await writeAudit(tx, auditActor(s), {
     action: "bill.paid",
     entityType: "bill",
@@ -165,7 +176,8 @@ export async function payOrder(
     after: {
       number,
       order: o.number,
-      totalMinor: totals.totalMinor,
+      ...(part ? { splitPart: part.split_part, partsLeft: left } : {}),
+      totalMinor: due,
       changeMinor: settled.value.changeMinor,
       methods: tenders.map((t) => ({ code: t.method.code, amountMinor: t.amount })),
     },
@@ -181,7 +193,10 @@ export async function loadReceipt(
 ): Promise<ReceiptView> {
   const [b] = await tx.execute<{
     id: string;
-    number: string;
+    kind: "pre_bill" | "final";
+    number: string | null;
+    split_part: number | null;
+    split_of: number | null;
     order_number: number;
     type: ReceiptView["type"];
     table_name: string | null;
@@ -190,9 +205,9 @@ export async function loadReceipt(
     address: string;
     phone: string;
     footer: string;
-    register: string;
+    register: string | null;
     cashier: string;
-    paid_at: Date | string;
+    paid_at: Date | string | null;
     subtotal_minor: string;
     discount_minor: string;
     service_charge_minor: string;
@@ -201,7 +216,11 @@ export async function loadReceipt(
     rounding_minor: string;
     total_minor: string;
   }>(sql`
-    select b.id, b.number, o.number as order_number, o.type, t.name as table_name, o.customer_name,
+    select b.id, b.kind, b.number, b.split_part,
+           case when b.split_part is null then null else
+             (select count(*)::int from bills x where x.order_id = b.order_id and x.split_part is not null
+                and x.status in ('open', 'paid')) end as split_of,
+           o.number as order_number, o.type, t.name as table_name, o.customer_name,
            ou.name as outlet_name, ou.address, ou.phone, ou.bill_footer as footer, r.name as register,
            u.name as cashier, b.paid_at,
            b.subtotal_minor::text as subtotal_minor, b.discount_minor::text as discount_minor,
@@ -215,7 +234,7 @@ export async function loadReceipt(
     join outlets ou on ou.id = b.outlet_id
     left join registers r on r.id = b.register_id
     join users u on u.id = b.issued_by
-    where b.id = ${billId} and b.outlet_id = ${outletId} and b.kind = 'final'`);
+    where b.id = ${billId} and b.outlet_id = ${outletId}`);
   if (!b) throw notFound("Bill");
   const lines = await tx.execute<{
     name: string;
@@ -257,7 +276,10 @@ export async function loadReceipt(
 
   return {
     billId: b.id,
+    kind: b.kind,
     number: b.number,
+    splitPart: b.split_part,
+    splitOf: b.split_of,
     orderNumber: b.order_number,
     type: b.type,
     label: orderLabel(b),
@@ -269,7 +291,7 @@ export async function loadReceipt(
     },
     register: b.register,
     cashier: b.cashier,
-    paidAt: new Date(b.paid_at).toISOString(),
+    paidAt: b.paid_at ? new Date(b.paid_at).toISOString() : null,
     lines: lines.map((l) => ({
       name: l.name,
       quantity: l.quantity.replace(/\.?0+$/, ""),

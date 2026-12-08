@@ -10,7 +10,12 @@ import {
   type AddonError,
   type ComboError,
 } from "@pos/core/order";
-import { computeTotals, type Discount, type TotalsResult } from "@pos/core/pricing";
+import {
+  computeTotals,
+  type Discount,
+  type TotalsConfig,
+  type TotalsResult,
+} from "@pos/core/pricing";
 import type {
   CreateOrder,
   LineInput,
@@ -29,6 +34,7 @@ import { badRequest, conflict, HttpError } from "../http";
 import { getSetting } from "../settings";
 import { checkPriceList, loadTotalsConfig, priceListFor } from "./config";
 import { authorizeOpenItems } from "./adjust";
+import { splitView } from "./bills";
 import { loadAddonGroups, loadCombos } from "./menu";
 
 /**
@@ -477,7 +483,7 @@ export async function createOrder(
   return orderId;
 }
 
-type LockedOrder = {
+export type LockedOrder = {
   id: string;
   number: number;
   type: OrderType;
@@ -491,12 +497,17 @@ type LockedOrder = {
   guests: number | null;
 };
 
-/** Locks the order; refuses another outlet's order, a closed order and a stale version. */
+/**
+ * Locks the order; refuses another outlet's order, a closed order and a stale
+ * version. While the bill is split only paying a part and undoing the split
+ * may touch it (`split: true`).
+ */
 export async function lockOrder(
   tx: Transaction,
   s: SessionCtx,
   orderId: string,
   version: number | null,
+  opts: { split?: boolean } = {},
 ): Promise<LockedOrder> {
   const [o] = await tx.execute<LockedOrder>(sql`
     select o.id, o.number, o.type, o.status, o.version, o.business_day_id, o.table_id,
@@ -506,19 +517,37 @@ export async function lockOrder(
     where o.id = ${orderId} and o.outlet_id = ${s.outletId}
     for update of o`);
   if (!o) throw notFound();
-  if (o.status !== "open")
+  if (o.status !== "open" && o.status !== "bill_printed")
     throw conflict(`Order ${o.number} is already ${o.status.replace("_", " ")}.`);
   if (version !== null && o.version !== version) {
     const [by] = await tx.execute<{ name: string }>(sql`
       select u.name from orders o join users u on u.id = o.updated_by where o.id = ${orderId}`);
     throw conflict(`Order ${o.number} was changed${by ? ` by ${by.name}` : ""}. Reloaded.`);
   }
+  if (!opts.split) {
+    const [split] = await tx.execute<{ n: number }>(sql`
+      select count(*)::int as n from bills
+      where order_id = ${o.id} and kind = 'pre_bill' and status = 'open' and split_part is not null`);
+    if ((split?.n ?? 0) > 0)
+      throw conflict(`The bill of order ${o.number} is split. Undo the split to change the order.`);
+  }
   return o;
 }
 
-async function bumpVersion(tx: Transaction, s: SessionCtx, orderId: string) {
-  await tx.execute(sql`
-    update orders set version = version + 1, updated_by = ${s.user.id} where id = ${orderId}`);
+/**
+ * Records a change to the order. A printed pre-bill no longer matches it
+ * (FR-BIL-01), so the order and its table go back to open / occupied.
+ */
+export async function bumpVersion(tx: Transaction, s: SessionCtx, orderId: string) {
+  const [o] = await tx.execute<{ was: string; table_id: string | null }>(sql`
+    update orders o set version = o.version + 1, updated_by = ${s.user.id},
+           status = case when o.status = 'bill_printed' then 'open' else o.status end
+    from orders old where o.id = ${orderId} and old.id = o.id
+    returning old.status as was, o.table_id`);
+  if (o?.was === "bill_printed" && o.table_id)
+    await tx.execute(sql`
+      update dining_tables set status = 'occupied', version = version + 1, updated_by = ${s.user.id}
+      where id = ${o.table_id} and current_order_id = ${orderId} and status = 'bill_printed'`);
 }
 
 /** Adds and sends another round (FR-ORD-03). Line ids make a retried send a no-op. */
@@ -717,7 +746,7 @@ export function totalsView(
   };
 }
 
-type LineRow = {
+export type LineRow = {
   id: string;
   item_id: string | null;
   parent_line_id: string | null;
@@ -740,8 +769,17 @@ type LineRow = {
 };
 
 export async function orderLines(tx: Transaction, orderId: string): Promise<LineRow[]> {
-  return tx.execute<LineRow>(sql`
-    select l.id, l.item_id, l.parent_line_id, l.is_open_item, l.price_overridden, l.discount_kind,
+  return linesOf(tx, [orderId]);
+}
+
+/** Lines of several orders in one query (the open orders list). */
+async function linesOf(
+  tx: Transaction,
+  orderIds: readonly string[],
+): Promise<(LineRow & { order_id: string })[]> {
+  if (orderIds.length === 0) return [];
+  return tx.execute<LineRow & { order_id: string }>(sql`
+    select l.order_id, l.id, l.item_id, l.parent_line_id, l.is_open_item, l.price_overridden, l.discount_kind,
            l.discount_value, l.discount_reason, l.seat, c.name as course_name,
            l.name, l.quantity::text as quantity, l.unit_price_minor::text as unit_price_minor,
            l.tax_group_id, l.note, l.status, r.number as round_number, l.report_group,
@@ -750,7 +788,7 @@ export async function orderLines(tx: Transaction, orderId: string): Promise<Line
     from order_lines l
     left join order_rounds r on r.id = l.round_id
     left join courses c on c.id = l.course_id
-    where l.order_id = ${orderId}
+    where l.order_id = any(${sql.param([...orderIds])}::uuid[])
     order by l.sort, l.created_at`);
 }
 
@@ -782,9 +820,10 @@ export async function orderTotals(
   outletId: string,
   o: { id: string; type: OrderType; delivery_charge_minor: string },
   lines: readonly LineRow[],
+  preloaded?: { config: TotalsConfig; bill: BillDiscountRow | null },
 ): Promise<TotalsResult> {
-  const config = await loadTotalsConfig(tx, outletId);
-  const bill = await billDiscount(tx, o.id);
+  const config = preloaded?.config ?? (await loadTotalsConfig(tx, outletId));
+  const bill = preloaded ? preloaded.bill : await billDiscount(tx, o.id);
   return computeTotals({
     orderType: o.type,
     lines: lines
@@ -886,6 +925,8 @@ export async function loadOrder(
       o.price_list_id && o.price_list_name
         ? { id: o.price_list_id, name: o.price_list_name }
         : null,
+    preBillPrinted: o.status === "bill_printed",
+    splits: await splitView(tx, o.id),
   };
 }
 
@@ -907,11 +948,27 @@ export async function listOpenOrders(
     select o.id, o.number, o.type, t.name as table_name, o.customer_name,
            o.delivery_charge_minor::text as delivery_charge_minor, o.opened_at, o.version
     from orders o left join dining_tables t on t.id = o.table_id
-    where o.outlet_id = ${outletId} and o.status = 'open'
+    where o.outlet_id = ${outletId} and o.status in ('open', 'bill_printed')
     order by o.opened_at`);
+  const ids = rows.map((r) => r.id);
+  const config = await loadTotalsConfig(tx, outletId);
+  const lines = await linesOf(tx, ids);
+  const discounts =
+    ids.length === 0
+      ? []
+      : await tx.execute<BillDiscountRow & { order_id: string }>(sql`
+          select order_id, kind, value, reason_code from discounts
+          where order_id = any(${sql.param(ids)}::uuid[]) and order_line_id is null
+            and removed_at is null`);
   const out: OpenOrderSummary[] = [];
   for (const r of rows) {
-    const totals = await orderTotals(tx, outletId, r, await orderLines(tx, r.id));
+    const totals = await orderTotals(
+      tx,
+      outletId,
+      r,
+      lines.filter((l) => l.order_id === r.id),
+      { config, bill: discounts.find((d) => d.order_id === r.id) ?? null },
+    );
     out.push({
       id: r.id,
       number: r.number,

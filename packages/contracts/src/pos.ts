@@ -238,6 +238,32 @@ export const priceListSchema = z.object({
   priceListId: uuid.nullable(),
 });
 
+/** FR-BIL-01: print the guest bill ("Not a receipt"). */
+export const prebillSchema = z.object({ version: z.number().int().positive() });
+
+/** FR-BIL-02, -03: split by items (part quantities per line) or equally by N. */
+export const splitSchema = z.discriminatedUnion("mode", [
+  z.object({
+    version: z.number().int().positive(),
+    mode: z.literal("items"),
+    parts: z.number().int().min(2).max(20),
+    assignments: z
+      .array(
+        z.object({ lineId: uuid, part: z.number().int().min(0).max(19), quantity: quantityString }),
+      )
+      .min(1)
+      .max(400),
+  }),
+  z.object({
+    version: z.number().int().positive(),
+    mode: z.literal("equal"),
+    parts: z.number().int().min(2).max(20),
+  }),
+]);
+export type SplitInput = z.input<typeof splitSchema>;
+
+export const unsplitSchema = z.object({ version: z.number().int().positive() });
+
 export const tenderSchema = z.object({
   methodId: uuid,
   /** What the customer handed over with this method. */
@@ -255,6 +281,8 @@ export const paySchema = z.object({
   version: z.number().int().positive(),
   /** Client UUIDv7 for the bill: a retried payment returns the same bill. */
   clientId: uuid,
+  /** A split part to pay (FR-BIL-02, -03); without it the whole order is paid. */
+  billId: uuid.optional(),
   tenders: z.array(tenderSchema).min(1).max(8),
 });
 export type PayInput = z.input<typeof paySchema>;
@@ -312,6 +340,19 @@ export interface OrderView {
   totals: TotalsView;
   billDiscount: { kind: "percent" | "amount"; value: string; reason: string } | null;
   priceList: { id: string; name: string } | null;
+  /** FR-BIL-01: a pre-bill was printed for the current state of the order. */
+  preBillPrinted: boolean;
+  /** FR-BIL-02, -03: the parts of a split bill, each paid on its own. */
+  splits: SplitPartView[];
+}
+
+export interface SplitPartView {
+  billId: string;
+  part: number;
+  totalMinor: string;
+  status: "open" | "paid";
+  number: string | null;
+  lines: { name: string; quantity: string; grossMinor: string }[];
 }
 
 export interface OpenOrderSummary {
@@ -326,14 +367,20 @@ export interface OpenOrderSummary {
 
 export interface ReceiptView {
   billId: string;
-  number: string;
+  /** "pre_bill" prints as "Not a receipt" (FR-BIL-01). */
+  kind: "pre_bill" | "final";
+  /** Null until the bill is paid. */
+  number: string | null;
+  /** 1-based part of a split bill, and how many parts. */
+  splitPart: number | null;
+  splitOf: number | null;
   orderNumber: number;
   type: OrderType;
   label: string;
   outlet: { name: string; address: string | null; phone: string | null; footer: string | null };
-  register: string;
+  register: string | null;
   cashier: string;
-  paidAt: string;
+  paidAt: string | null;
   lines: {
     name: string;
     quantity: string;

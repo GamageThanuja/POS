@@ -8,6 +8,7 @@ import type {
   PosArea,
   PosMenu,
   ReceiptView,
+  SplitPartView,
 } from "@pos/contracts/pos";
 import { newId } from "@pos/core/id";
 import { discountPercent } from "@pos/core/order";
@@ -44,6 +45,7 @@ import {
 } from "./order-dialogs";
 import { PaymentDialog } from "./payment-dialog";
 import { ReceiptDialog } from "./receipt-dialog";
+import { SplitDialog, type SplitRequest } from "./split-dialog";
 import { VoidDialog } from "./void-dialog";
 
 const ROLE_LABEL: Record<string, string> = {
@@ -59,8 +61,9 @@ type Modal =
   | { kind: "details"; then?: "send" | "pay" }
   | { kind: "addons"; item: MenuItem }
   | { kind: "orders" }
-  | { kind: "pay"; order: OrderView }
-  | { kind: "receipt"; receipt: ReceiptView }
+  | { kind: "pay"; order: OrderView; part?: SplitPartView }
+  | { kind: "receipt"; receipt: ReceiptView; back?: boolean }
+  | { kind: "split" }
   | { kind: "void-line"; lineId: string; name: string }
   | { kind: "void-order" }
   | { kind: "combo"; item: MenuItem }
@@ -380,7 +383,9 @@ export function PosScreen() {
   const onPay = async () => {
     if (!order && missingDetails(ctx)) return setModal({ kind: "details", then: "pay" });
     const saved = drafts.length > 0 ? await send() : order;
-    if (saved) setModal({ kind: "pay", order: saved });
+    if (!saved) return;
+    const part = saved.splits.find((p) => p.status === "open");
+    setModal({ kind: "pay", order: saved, ...(part ? { part } : {}) });
   };
 
   const voidLine = async (lineId: string, reason: string, made: boolean) => {
@@ -522,7 +527,49 @@ export function PosScreen() {
     );
   };
 
+  const printPreBill = async () => {
+    if (!order) return;
+    setModal(null);
+    try {
+      const run = (token?: string) =>
+        api<ReceiptView>(`/api/orders/${order.id}/prebill`, {
+          csrf,
+          body: { version: order.version },
+          headers: token ? { "x-approval-token": token } : {},
+        });
+      const receipt = await withApproval(
+        {
+          title: `Reprint the guest bill · Order ${order.number}`,
+          reasons: ["Guest asked again", "Order changed", "Other"],
+          subjectType: "order",
+          subjectId: order.id,
+          payload: { orderId: order.id, version: order.version },
+        },
+        run,
+      );
+      await qc.invalidateQueries({ queryKey: ["order", order.id] });
+      refresh();
+      setModal({ kind: "receipt", receipt, back: true });
+    } catch (e) {
+      if (e instanceof ApiClientError && e.status === 409) await stale(e.message);
+      else fail(e);
+    }
+  };
+
+  const split = (r: SplitRequest) =>
+    void adjust("split", r, `Split into ${r.parts} parts. Pay each part.`);
+
+  const printPart = async (billId: string) => {
+    try {
+      const receipt = await api<ReceiptView>(`/api/bills/${billId}`);
+      setModal({ kind: "receipt", receipt, back: true });
+    } catch (e) {
+      fail(e);
+    }
+  };
+
   const moreActions = () => {
+    const split = (order?.splits.length ?? 0) > 0;
     const hasOrder = order !== null;
     return [
       {
@@ -546,6 +593,25 @@ export function PosScreen() {
         disabled: !hasOrder,
         onClick: () => setModal({ kind: "price-list" }),
       },
+      {
+        label: "Guest bill",
+        hint: order?.preBillPrinted ? "Printed · reprint" : "Pre-bill, not a receipt",
+        disabled: !hasOrder || split,
+        onClick: () => void printPreBill(),
+      },
+      split
+        ? {
+            label: "Undo split",
+            hint: "While no part is paid",
+            disabled: order?.splits.some((p) => p.status === "paid") ?? true,
+            onClick: () => void adjust("unsplit", {}, "The split was undone"),
+          }
+        : {
+            label: "Split bill",
+            hint: "By items or equally",
+            disabled: !hasOrder || drafts.length > 0,
+            onClick: () => setModal({ kind: "split" }),
+          },
       {
         label: "Void order",
         hint: "Manager PIN",
@@ -817,6 +883,52 @@ export function PosScreen() {
             )}
           </div>
 
+          {order && order.splits.length > 0 && (
+            <section className="border-t p-3" aria-label="Split bill">
+              <p className="text-muted-foreground mb-2 text-xs font-bold tracking-wide uppercase">
+                Split bill · {order.splits.filter((p) => p.status === "paid").length} of{" "}
+                {order.splits.length} paid
+              </p>
+              <div className="grid gap-2">
+                {order.splits.map((p) => (
+                  <div
+                    key={p.billId}
+                    className={`flex items-center justify-between gap-2 rounded-lg border-2 p-2 ${p.status === "paid" ? "opacity-60" : ""}`}
+                  >
+                    <div>
+                      <p className="font-bold">
+                        Part {p.part} · Rs. {rs(p.totalMinor)}
+                      </p>
+                      <p className="text-muted-foreground text-sm">
+                        {p.status === "paid"
+                          ? `Paid · ${p.number}`
+                          : p.lines.map((l) => `${l.quantity} × ${l.name}`).join(", ")}
+                      </p>
+                    </div>
+                    <div className="flex gap-2">
+                      <Button
+                        size="touch"
+                        variant="outline"
+                        className="border-2"
+                        onClick={() => void printPart(p.billId)}
+                      >
+                        Print
+                      </Button>
+                      {p.status === "open" && canPay && (
+                        <Button
+                          size="touch"
+                          onClick={() => setModal({ kind: "pay", order, part: p })}
+                        >
+                          Pay part {p.part}
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
           <div className="border-t p-3" aria-label="Totals">
             <TotalRow label="Subtotal" value={totals.subtotalMinor} />
             {totals.lineDiscountMinor > 0n && (
@@ -1021,19 +1133,35 @@ export function PosScreen() {
       {modal?.kind === "pay" && (
         <PaymentDialog
           order={modal.order}
+          {...(modal.part ? { part: modal.part } : {})}
           menu={menu}
           onClose={() => setModal(null)}
           onStale={(m) => void stale(m)}
           onPaid={(receipt) => {
-            setModal({ kind: "receipt", receipt });
+            const partsLeft = modal.part
+              ? modal.order.splits.filter(
+                  (p) => p.status === "open" && p.billId !== modal.part!.billId,
+                ).length
+              : 0;
             setNotice(null);
-            startNew();
             refresh();
+            if (partsLeft > 0) {
+              // More parts to pay: stay on the order.
+              void qc.invalidateQueries({ queryKey: ["order", modal.order.id] });
+              setModal({ kind: "receipt", receipt, back: true });
+            } else {
+              setModal({ kind: "receipt", receipt });
+              startNew();
+            }
           }}
         />
       )}
       {modal?.kind === "receipt" && (
-        <ReceiptDialog receipt={modal.receipt} onClose={() => setModal(null)} />
+        <ReceiptDialog
+          receipt={modal.receipt}
+          closeLabel={modal.back ? "Back to order" : "New order"}
+          onClose={() => setModal(null)}
+        />
       )}
       {modal?.kind === "void-line" && (
         <VoidDialog
@@ -1122,6 +1250,9 @@ export function PosScreen() {
           }
           onClose={() => setModal(null)}
         />
+      )}
+      {modal?.kind === "split" && order && (
+        <SplitDialog order={order} onSplit={split} onClose={() => setModal(null)} />
       )}
       {modal?.kind === "more" && (
         <MoreDialog actions={moreActions()} onClose={() => setModal(null)} />

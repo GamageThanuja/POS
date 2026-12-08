@@ -171,3 +171,41 @@ test("combo, open item and a bill discount within the cashier's limit (FR-ORD-05
   await expect(page.locator(".print-area").getByText("Rice & Curry Lunch Combo")).toBeVisible();
   expect(problems).toEqual([]);
 });
+
+test("split by items and pay each part on its own (FR-BIL-02)", async ({ page }) => {
+  const problems = watchConsole(page);
+  await loginWithPin(page, "3333");
+  await page.getByRole("button", { name: "Mains", exact: true }).click();
+  await tapItem(page, "Fish & Chips");
+  await page.getByRole("button", { name: "Desserts", exact: true }).click();
+  await tapItem(page, "Watalappan");
+  await tapItem(page, "Watalappan");
+  await page.getByRole("button", { name: "Send to kitchen (3)" }).click();
+  await page.getByLabel("Customer name").fill("Split test");
+  await page.getByRole("button", { name: "Done" }).click();
+  await expect(order(page).getByText("Round 1 · sent")).toBeVisible();
+
+  await page.getByRole("button", { name: "More" }).click();
+  await page.getByRole("button", { name: /^Split bill/ }).click();
+  await page.getByRole("button", { name: "Watalappan to part 2" }).click();
+  await page.getByRole("button", { name: "Split into 2" }).click();
+  const parts = page.getByRole("region", { name: "Split bill" });
+  // Part 1: 1,900 + 650 + VAT = 3,009.00; part 2: 650 + VAT = 767.00.
+  await expect(parts.getByText("Part 1 · Rs. 3,009.00")).toBeVisible();
+  await expect(parts.getByText("Part 2 · Rs. 767.00")).toBeVisible();
+
+  await parts.getByRole("button", { name: "Pay part 2" }).click();
+  await page.getByRole("button", { name: "Exact" }).click();
+  await page.getByRole("button", { name: "Complete payment" }).click();
+  await expect(page.getByRole("heading", { name: /^Paid · Bill/ })).toBeVisible();
+  await page.getByRole("button", { name: "Back to order" }).click();
+  await expect(parts.getByText(/^Paid · [A-Z]+-\d{6}$/)).toBeVisible();
+
+  await parts.getByRole("button", { name: "Pay part 1" }).click();
+  await page.getByRole("button", { name: "Exact" }).click();
+  await page.getByRole("button", { name: "Complete payment" }).click();
+  await expect(page.getByRole("heading", { name: /^Paid · Bill/ })).toBeVisible();
+  await page.getByRole("button", { name: "New order" }).click();
+  await expect(page.getByTestId("total")).toHaveText("Rs. 0.00");
+  expect(problems).toEqual([]);
+});

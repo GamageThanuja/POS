@@ -8,7 +8,7 @@ import { authorize } from "../auth/permissions";
 import { auditActor, type SessionCtx } from "../auth/session";
 import { badRequest, conflict } from "../http";
 import { checkPriceList, priceListFor } from "./config";
-import { lockOrder, notFound, orderLines, orderTotals, toDiscount } from "./orders";
+import { bumpVersion, lockOrder, notFound, orderLines, orderTotals, toDiscount } from "./orders";
 
 /**
  * Changes to a running order's prices (URS §6, §10): manual discounts on a
@@ -18,11 +18,7 @@ import { lockOrder, notFound, orderLines, orderTotals, toDiscount } from "./orde
  * this change (W6, FR-USR-05), bound to the payload the screen sent.
  */
 
-async function bump(tx: Transaction, s: SessionCtx, orderId: string) {
-  await tx.execute(
-    sql`update orders set version = version + 1, updated_by = ${s.user.id} where id = ${orderId}`,
-  );
-}
+const bump = bumpVersion;
 
 /** FR-PRM-03: % or amount, on a line or the whole bill, with a reason; null removes it. */
 export async function applyDiscount(
@@ -187,9 +183,8 @@ export async function setPriceList(
     left join price_list_items new on new.item_id = i.id and new.price_list_id = ${next}
     where l.order_id = ${o.id} and l.item_id = i.id and l.status <> 'voided'
       and l.parent_line_id is null and not l.price_overridden and not l.is_open_item`);
-  await tx.execute(sql`
-    update orders set price_list_id = ${next}, version = version + 1, updated_by = ${s.user.id}
-    where id = ${o.id}`);
+  await tx.execute(sql`update orders set price_list_id = ${next} where id = ${o.id}`);
+  await bump(tx, s, o.id);
   await writeAudit(tx, auditActor(s), {
     action: "order.price_list_changed",
     entityType: "order",

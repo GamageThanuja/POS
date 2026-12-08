@@ -60,6 +60,10 @@ export const ROUTES: RouteSpec[] = [
     auth: "session",
     permission: "order.price_change",
   },
+  { path: "/api/orders/[id]/prebill", method: "POST", auth: "session", permission: "bill.prebill" },
+  { path: "/api/orders/[id]/split", method: "POST", auth: "session", permission: "bill.split" },
+  { path: "/api/orders/[id]/unsplit", method: "POST", auth: "session", permission: "bill.split" },
+  { path: "/api/bills/[id]", method: "GET", auth: "session" },
   {
     path: "/api/orders/[id]/price-list",
     method: "POST",

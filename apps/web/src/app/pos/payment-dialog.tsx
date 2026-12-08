@@ -1,6 +1,12 @@
 "use client";
 
-import type { OrderView, PaymentMethodInfo, PosMenu, ReceiptView } from "@pos/contracts/pos";
+import type {
+  OrderView,
+  PaymentMethodInfo,
+  PosMenu,
+  ReceiptView,
+  SplitPartView,
+} from "@pos/contracts/pos";
 import { newId } from "@pos/core/id";
 import { settle } from "@pos/core/payment";
 import { Button } from "@pos/ui/components/button";
@@ -29,19 +35,22 @@ const field =
  */
 export function PaymentDialog({
   order,
+  part,
   menu,
   onPaid,
   onClose,
   onStale,
 }: {
   order: OrderView;
+  /** One part of a split bill (FR-BIL-02, -03); without it the whole order. */
+  part?: SplitPartView;
   menu: PosMenu;
   onPaid: (receipt: ReceiptView) => void;
   onClose: () => void;
   onStale: (message: string) => void;
 }) {
   const { session } = useSession();
-  const due = BigInt(order.totals.totalMinor);
+  const due = BigInt(part ? part.totalMinor : order.totals.totalMinor);
   const methods = menu.paymentMethods;
   const [method, setMethod] = useState<PaymentMethodInfo | undefined>(methods[0]);
   const [entry, setEntry] = useState("");
@@ -110,6 +119,7 @@ export function PaymentDialog({
         body: {
           version: order.version,
           clientId: clientId.current,
+          ...(part ? { billId: part.billId } : {}),
           tenders: merged.map((t) => ({
             methodId: t.method.id,
             amountMinor: t.amountMinor.toString(),
@@ -137,6 +147,7 @@ export function PaymentDialog({
           <DialogTitle className="text-xl font-bold">
             Payment · {order.table ? `Table ${order.table.name}` : (order.customerName ?? "")} ·
             Order {order.number}
+            {part ? ` · Part ${part.part}` : ""}
           </DialogTitle>
           <DialogDescription id="pay-help" className="sr-only">
             Choose a method, enter the amount, then complete the payment.

@@ -10,14 +10,29 @@ import { dateTime, rs } from "@/lib/format";
  * The paid bill (P1 layout) on screen, printable with the browser's print
  * dialog at 80 mm. Printing through the print agent comes with M7.
  */
-export function ReceiptDialog({ receipt, onClose }: { receipt: ReceiptView; onClose: () => void }) {
+export function ReceiptDialog({
+  receipt,
+  onClose,
+  closeLabel = "New order",
+}: {
+  receipt: ReceiptView;
+  onClose: () => void;
+  closeLabel?: string;
+}) {
   const t = receipt.totals;
+  const paid = receipt.kind === "final";
+  const part =
+    receipt.splitPart !== null ? `Part ${receipt.splitPart} of ${receipt.splitOf ?? "?"}` : null;
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-w-md" aria-describedby="receipt-change">
-        <DialogTitle className="text-2xl font-bold">Paid · Bill {receipt.number}</DialogTitle>
+        <DialogTitle className="text-2xl font-bold">
+          {paid ? `Paid · Bill ${receipt.number}` : `Guest bill${part ? ` · ${part}` : ""}`}
+        </DialogTitle>
         <DialogDescription id="receipt-change" className="mt-1 text-lg">
-          {BigInt(receipt.changeMinor) > 0n ? (
+          {!paid ? (
+            "Not a receipt. Print it for the guest to check."
+          ) : BigInt(receipt.changeMinor) > 0n ? (
             <>
               Change:{" "}
               <strong className="text-2xl text-green-700">Rs. {rs(receipt.changeMinor)}</strong>
@@ -34,13 +49,19 @@ export function ReceiptDialog({ receipt, onClose }: { receipt: ReceiptView; onCl
             {receipt.outlet.phone && <p>Tel: {receipt.outlet.phone}</p>}
           </div>
           <hr className="my-2 border-dashed border-black" />
-          <p>Bill: {receipt.number}</p>
+          {paid ? (
+            <p>Bill: {receipt.number}</p>
+          ) : (
+            <p className="text-center font-bold">*** NOT A RECEIPT ***</p>
+          )}
+          {part && <p>{part}</p>}
           <p>
             Order: {receipt.orderNumber} · {receipt.label}
           </p>
-          <p>Date: {dateTime(receipt.paidAt)}</p>
+          {receipt.paidAt && <p>Date: {dateTime(receipt.paidAt)}</p>}
           <p>
-            {receipt.register} · Cashier: {receipt.cashier}
+            {receipt.register ? `${receipt.register} · ` : ""}
+            {paid ? "Cashier" : "By"}: {receipt.cashier}
           </p>
           <hr className="my-2 border-dashed border-black" />
           {receipt.lines.map((l, i) => (
@@ -98,7 +119,7 @@ export function ReceiptDialog({ receipt, onClose }: { receipt: ReceiptView; onCl
             <Printer aria-hidden="true" /> Print
           </Button>
           <Button size="touch" onClick={onClose}>
-            New order
+            {closeLabel}
           </Button>
         </div>
       </DialogContent>
