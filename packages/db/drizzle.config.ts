@@ -10,6 +10,7 @@ export default defineConfig({
   // drizzle-kit introspects as the schema owner.
   dbCredentials: { url: process.env.MIGRATION_DATABASE_URL ?? "" },
   schemaFilter: ["public", "reporting"],
+  casing: "snake_case",
   strict: true,
   verbose: true,
 });

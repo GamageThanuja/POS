@@ -8,6 +8,27 @@
       "when": 1794821885430,
       "tag": "0000_foundation",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796678659338,
+      "tag": "0001_phase1_schema",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796678690170,
+      "tag": "0002_security_rls_triggers",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796696499394,
+      "tag": "0003_fix_journal_balance_trigger",
+      "breakpoints": true
     }
   ]
 }

@@ -22,7 +22,8 @@
     "setup:env": "node scripts/setup-env.mjs",
     "db:test:up": "docker compose --profile test up -d --wait testdb",
     "stack:up": "docker compose up -d --build --wait",
-    "stack:down": "docker compose down"
+    "stack:down": "docker compose down",
+    "cli": "pnpm --silent --filter @pos/db cli"
   },
   "devDependencies": {
     "prettier": "3.10.1",
@@ -35,7 +36,8 @@
     "overrides": {
       "postcss@<8.5.18": "8.5.34",
       "ws@>=8.0.0 <8.23.0": "8.23.1",
-      "cross-spawn@>=7.0.0 <7.1.1": "7.1.2"
+      "cross-spawn@>=7.0.0 <7.1.1": "7.1.2",
+      "unzipper@<0.12.4": "0.12.5"
     }
   }
 }

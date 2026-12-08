@@ -18,5 +18,9 @@ export function createDb(url: string, options: { max?: number; prepare?: boolean
     prepare: options.prepare ?? true,
     onnotice: () => {},
   });
-  return { db: drizzle(sql, { schema }), sql, close: () => sql.end({ timeout: 5 }) };
+  return {
+    db: drizzle(sql, { schema, casing: "snake_case" }),
+    sql,
+    close: () => sql.end({ timeout: 5 }),
+  };
 }

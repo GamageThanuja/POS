@@ -71,6 +71,7 @@ services:
       MIGRATION_DATABASE_URL: postgresql://pos_owner:${DB_OWNER_PASSWORD:?run pnpm setup:env}@db:5432/${POSTGRES_DB:-pos}
       DB_OWNER_PASSWORD: ${DB_OWNER_PASSWORD}
       DB_APP_PASSWORD: ${DB_APP_PASSWORD:?run pnpm setup:env}
+      PIN_PEPPER: ${PIN_PEPPER:?run pnpm setup:env}
     security_opt:
       - no-new-privileges:true
 
