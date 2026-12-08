@@ -45,3 +45,25 @@ export async function seedTestDatabase(ownerUrl: string) {
     await h.close();
   }
 }
+
+/**
+ * A sibling database `<name>_<suffix>` on the same server, created when
+ * missing. Suites in other packages use one so Turborepo can run them in
+ * parallel with this package's tests, which reset TEST_DATABASE_URL itself.
+ */
+export async function siblingDatabase(adminUrl: string, suffix: string): Promise<string> {
+  if (!/^[a-z0-9_]+$/.test(suffix)) throw new Error("suffix: lowercase letters, digits, _");
+  const url = new URL(adminUrl);
+  const name = `${url.pathname.slice(1)}_${suffix}`;
+  const admin = postgres(adminUrl, { max: 1, onnotice: () => {} });
+  try {
+    const [row] = await admin<
+      { n: number }[]
+    >`select count(*)::int as n from pg_database where datname = ${name}`;
+    if (!row?.n) await admin.unsafe(`create database "${name}"`);
+  } finally {
+    await admin.end();
+  }
+  url.pathname = `/${name}`;
+  return url.toString();
+}

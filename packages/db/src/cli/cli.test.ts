@@ -18,6 +18,7 @@ import {
   writeErrorReport,
   writeTemplate,
 } from "./menu";
+import { listDevices, revokeDevice } from "./devices";
 import { addUser, deactivateUser, listUsers, resetPin } from "./users";
 
 /** CLI commands against the seeded test database (prompt §5.6). */
@@ -265,6 +266,74 @@ describe.skipIf(!adminUrl)("pnpm cli (integration)", () => {
       await expect(deactivateUser(ctx, manager, "Kamal Perera")).rejects.toThrow(/yourself/);
       await expect(resetPin(ctx, manager, "Nobody")).rejects.toThrow(/No user named/);
       await expect(resetPin(ctx, manager, "Six", "1111")).rejects.toBeInstanceOf(CliError);
+    });
+  });
+
+  describe("devices", () => {
+    it("lists devices and revokes one by name, ending its sessions, with an audit row", async () => {
+      const ids = await inTenant(ctx, async (tx) => {
+        const [reg] = await tx.select().from(s.registers).limit(1);
+        const [user] = await tx.select().from(s.users).limit(1);
+        const [a, b] = await tx
+          .insert(s.devices)
+          .values([
+            {
+              tenantId: SEED_TENANT_ID,
+              outletId: SEED_OUTLET_ID,
+              kind: "terminal",
+              name: "Lost PC",
+              registerId: reg!.id,
+              status: "active",
+              tokenHash: Buffer.alloc(32, 1),
+            },
+            {
+              tenantId: SEED_TENANT_ID,
+              outletId: SEED_OUTLET_ID,
+              kind: "tablet",
+              name: "Twin",
+              status: "active",
+              tokenHash: Buffer.alloc(32, 2),
+            },
+          ])
+          .returning({ id: s.devices.id });
+        await tx.insert(s.devices).values({
+          tenantId: SEED_TENANT_ID,
+          outletId: SEED_OUTLET_ID,
+          kind: "tablet",
+          name: "Twin",
+          status: "active",
+          tokenHash: Buffer.alloc(32, 3),
+        });
+        await tx.insert(s.sessions).values({
+          tenantId: SEED_TENANT_ID,
+          userId: user!.id,
+          deviceId: a!.id,
+          tokenHash: Buffer.alloc(32, 4),
+          csrfHash: Buffer.alloc(32),
+          expiresAt: new Date(Date.now() + 3_600_000),
+        });
+        return { lost: a!.id, twin: b!.id };
+      });
+      const listed = await listDevices(ctx);
+      expect(listed.find((d) => d.id === ids.lost)).toMatchObject({
+        name: "Lost PC",
+        status: "active",
+        binding: expect.any(String),
+      });
+
+      await expect(revokeDevice(ctx, manager, { name: "Twin" })).rejects.toThrow(/Use --id/);
+      await expect(revokeDevice(ctx, manager, {})).rejects.toThrow(/--id/);
+      await revokeDevice(ctx, manager, { name: "Lost PC" });
+      await revokeDevice(ctx, manager, { id: ids.twin });
+      await expect(revokeDevice(ctx, manager, { id: ids.twin })).rejects.toThrow(/No paired/);
+
+      const [session] = await inTenant(ctx, (tx) =>
+        tx.select().from(s.sessions).where(eq(s.sessions.deviceId, ids.lost)),
+      );
+      expect(session!.revokedAt).toBeInstanceOf(Date);
+      expect((await listDevices(ctx)).some((d) => d.id === ids.lost)).toBe(false);
+      expect((await listDevices(ctx, true)).find((d) => d.id === ids.lost)?.status).toBe("revoked");
+      expect(await audits("device.revoked")).toHaveLength(2);
     });
   });
 });

@@ -710,6 +710,13 @@ export const settings = {
     refund: ["Quality complaint", "Wrong item served", "Overcharged", "Other"],
     reject: ["Out of stock", "Equipment problem", "Other"],
   },
+  auth: {
+    lockoutAttempts: 5,
+    lockoutSeconds: 300,
+    sessionMaxHours: 14,
+    approvalTtlSeconds: 120,
+    pairingTtlMinutes: 15,
+  },
   features: {
     coupons: false,
     giftCards: false,

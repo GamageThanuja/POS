@@ -43,6 +43,13 @@
       "when": 1796697722667,
       "tag": "0005_tenant_fks_and_locks",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796698955880,
+      "tag": "0006_auth_resolvers",
+      "breakpoints": true
     }
   ]
 }

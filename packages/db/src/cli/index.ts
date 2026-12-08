@@ -9,6 +9,7 @@ import {
   writeErrorReport,
   writeTemplate,
 } from "./menu";
+import { listDevices, revokeDevice } from "./devices";
 import { addUser, deactivateUser, listUsers, resetPin } from "./users";
 
 /**
@@ -31,6 +32,11 @@ Staff
   user:reset-pin --name "<name>" [--pin <4-6 digits>] --by "<name>"
   user:deactivate --name "<name>" --by "<name>"
 
+Devices (pairing happens on the device: open the POS and a manager approves it)
+  device:list [--all]                          Paired and waiting devices (--all: revoked too)
+  device:revoke (--id <id> | --name "<name>") --by "<name>"
+                                               Unpair a lost or replaced device; ends its sessions
+
 Common: --outlet <code> (default MAIN). The PIN is asked for, or read from POS_CLI_PIN.
 Print agents (agent:pair, printer:status) arrive in M7; shift:force-close in M3.`;
 
@@ -52,6 +58,8 @@ async function main(argv: string[]): Promise<number> {
       role: { type: "string" },
       mobile: { type: "string" },
       pin: { type: "string" },
+      id: { type: "string" },
+      all: { type: "boolean", default: false },
       errors: { type: "string" },
       "dry-run": { type: "boolean", default: false },
       "no-match": { type: "boolean", default: false },
@@ -125,6 +133,25 @@ async function main(argv: string[]): Promise<number> {
         const actor = await authenticate(ctx, values.by);
         await deactivateUser(ctx, actor, values.name ?? "");
         console.log(`${values.name} is deactivated; their history is kept.`);
+        return 0;
+      }
+      case "device:list": {
+        const fmt = new Intl.DateTimeFormat("en-GB", {
+          timeZone: "Asia/Colombo",
+          dateStyle: "short",
+          timeStyle: "short",
+        });
+        for (const d of await listDevices(ctx, values.all))
+          console.log(
+            `${d.id}  ${d.status.padEnd(8)} ${d.kind.padEnd(9)} ${d.name}${d.binding ? ` (${d.binding})` : ""}` +
+              (d.lastSeenAt ? ` · last seen ${fmt.format(d.lastSeenAt)}` : ""),
+          );
+        return 0;
+      }
+      case "device:revoke": {
+        const actor = await authenticate(ctx, values.by);
+        const d = await revokeDevice(ctx, actor, { id: values.id, name: values.name });
+        console.log(`${d.name} is unpaired. It must be paired again before anyone can use it.`);
         return 0;
       }
       default:

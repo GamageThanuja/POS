@@ -137,7 +137,9 @@ describe.skipIf(!adminUrl)("Phase 1 schema (integration)", () => {
       expect(rows.length).toBeGreaterThan(60);
       for (const r of rows) {
         expect(r, r.table).toMatchObject({ rls: true, policies: 1 });
-        expect(r.force, r.table).toBe(!["devices", "sessions", "print_agents"].includes(r.table));
+        expect(r.force, r.table).toBe(
+          !["devices", "sessions", "print_agents", "outlets"].includes(r.table),
+        );
       }
     });
 
@@ -183,6 +185,77 @@ describe.skipIf(!adminUrl)("Phase 1 schema (integration)", () => {
       } finally {
         await single.end();
       }
+    });
+  });
+
+  describe("auth resolvers (M2, docs/plans/M2.md §2)", () => {
+    const DEVICE = "019af000-0000-7000-8000-0000000000d1";
+    const hash = Buffer.alloc(32, 7);
+
+    beforeAll(async () => {
+      await asTenant(SEED_TENANT_ID, async (tx) => {
+        const [reg] = await tx<{ id: string }[]>`select id from registers limit 1`;
+        await tx`insert into devices (id, tenant_id, outlet_id, kind, name, register_id, status, token_hash)
+                 values (${DEVICE}, ${SEED_TENANT_ID}, ${SEED_OUTLET_ID}, 'terminal', 'Resolver test', ${reg!.id}, 'active', ${hash})`;
+      });
+    });
+
+    it("pos_app reads no outlet without a tenant, but the directory lists ids and names", async () => {
+      expect(await asTenant(null, (tx) => tx`select id from outlets`)).toHaveLength(0);
+      const dir = await asTenant(
+        null,
+        (tx) => tx<{ outlet_id: string; tenant_id: string; code: string; name: string }[]>`
+          select * from auth_outlet_directory()`,
+      );
+      expect(dir.map((d) => d.outlet_id).sort()).toEqual([SEED_OUTLET_ID, OUTLET_B].sort());
+      expect(Object.keys(dir[0]!).sort()).toEqual(["code", "name", "outlet_id", "tenant_id"]);
+    });
+
+    it("resolves a device token hash to its tenant only, and never a revoked one", async () => {
+      const [hit] = await asTenant(null, (tx) => tx`select * from auth_device_tenant(${hash})`);
+      expect(hit).toEqual({ device_id: DEVICE, tenant_id: SEED_TENANT_ID });
+      expect(
+        await asTenant(null, (tx) => tx`select * from auth_device_tenant(${Buffer.alloc(32, 8)})`),
+      ).toHaveLength(0);
+    });
+
+    it("revoking a device revokes its open sessions, and the session resolver stops", async () => {
+      const sessionHash = Buffer.alloc(32, 9);
+      await asTenant(SEED_TENANT_ID, async (tx) => {
+        const [u] = await tx<{ id: string }[]>`select id from users limit 1`;
+        await tx`insert into sessions (tenant_id, user_id, device_id, token_hash, csrf_hash, expires_at)
+                 values (${SEED_TENANT_ID}, ${u!.id}, ${DEVICE}, ${sessionHash}, ${Buffer.alloc(32)}, now() + interval '1 hour')`;
+      });
+      expect(
+        await asTenant(null, (tx) => tx`select * from auth_session_tenant(${sessionHash})`),
+      ).toHaveLength(1);
+      await asTenant(
+        SEED_TENANT_ID,
+        (tx) => tx`update devices set status = 'revoked' where id = ${DEVICE}`,
+      );
+      expect(
+        await asTenant(null, (tx) => tx`select * from auth_session_tenant(${sessionHash})`),
+      ).toHaveLength(0);
+      expect(
+        await asTenant(null, (tx) => tx`select * from auth_device_tenant(${hash})`),
+      ).toHaveLength(0);
+    });
+
+    it("an active terminal needs a register and an active KDS a station", async () => {
+      await expect(
+        asTenant(
+          SEED_TENANT_ID,
+          (tx) => tx`insert into devices (tenant_id, outlet_id, kind, name, status)
+                     values (${SEED_TENANT_ID}, ${SEED_OUTLET_ID}, 'terminal', 'No register', 'active')`,
+        ),
+      ).rejects.toThrow(/devices_binding_check/);
+      await expect(
+        asTenant(
+          SEED_TENANT_ID,
+          (tx) => tx`insert into devices (tenant_id, outlet_id, kind, name, status)
+                     values (${SEED_TENANT_ID}, ${SEED_OUTLET_ID}, 'kds', 'No station', 'active')`,
+        ),
+      ).rejects.toThrow(/devices_binding_check/);
     });
   });
 
