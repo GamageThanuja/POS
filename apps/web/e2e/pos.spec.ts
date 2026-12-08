@@ -41,10 +41,15 @@ test("takeaway: tap items, add a kitchen note, pay cash with change, see the rec
   await note.getByRole("button", { name: "Save note" }).click();
   await expect(order(page).getByText("Spicy, No onion, extra lemon")).toBeVisible();
 
+  // A new order can only be sent; Pay opens once it is sent and picked up again.
+  await expect(page.getByRole("button", { name: "Pay", exact: true })).toBeDisabled();
+  const n = await sendAndReopen(page, 3);
+  await expect(order(page).getByText("Spicy, No onion, extra lemon")).toBeVisible();
+
   // Takeaway needs no name: it goes by its order number.
   await page.getByRole("button", { name: "Pay", exact: true }).click();
   await expect(
-    page.getByRole("heading", { name: /^Payment · Takeaway · Order \d+/ }),
+    page.getByRole("heading", { name: new RegExp(`^Payment · Takeaway · Order ${n}\\b`) }),
   ).toBeVisible();
   await page.getByRole("button", { name: "+5,000" }).click();
   await expect(page.getByTestId("change")).toHaveText("1,224.00");

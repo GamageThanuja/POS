@@ -68,7 +68,7 @@ import { VoidDialog } from "./void-dialog";
 
 type Notice = { kind: "error" | "ok"; text: string } | null;
 type Modal =
-  | { kind: "delivery"; then?: "send" | "pay" }
+  | { kind: "delivery"; then?: "send" }
   | { kind: "note"; lineId: string }
   | { kind: "addons"; item: MenuItem }
   | { kind: "orders" }
@@ -404,7 +404,7 @@ export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
   };
 
   /** What a new order still needs: a table (floor plan) or the delivery details. */
-  const askDetails = (then: "send" | "pay") => {
+  const askDetails = (then: "send") => {
     if (ctx.type === "dine_in") {
       setNotice({ kind: "error", text: "Choose a table for this order." });
       setModal({ kind: "floor", mode: { kind: "open" } });
@@ -417,12 +417,12 @@ export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
     if (await send()) startNew();
   };
 
-  const onPay = async () => {
-    if (!order && missingDetails(ctx)) return askDetails("pay");
-    const saved = drafts.length > 0 ? await send() : order;
-    if (!saved) return;
-    const part = saved.splits.find((p) => p.status === "open");
-    setModal({ kind: "pay", order: saved, ...(part ? { part } : {}) });
+  /** Owner 2026-12-09: Pay is for an opened, fully sent order; new items go to the kitchen first. */
+  const canPayNow = order !== null && drafts.length === 0 && totals.totalMinor > 0n;
+  const onPay = () => {
+    if (!order || !canPayNow) return;
+    const part = order.splits.find((p) => p.status === "open");
+    setModal({ kind: "pay", order, ...(part ? { part } : {}) });
   };
 
   const voidLine = async (lineId: string, reason: string, made: boolean) => {
@@ -906,45 +906,57 @@ export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
                       key={d.id}
                       className={`my-1 rounded-lg border-2 p-2 ${on ? "border-brand bg-brand-soft" : "border-transparent"}`}
                     >
-                      <div className="flex items-start gap-1">
+                      <div className="flex items-start gap-2">
                         <button
                           type="button"
-                          className="flex flex-1 items-start justify-between gap-2 text-left"
+                          className="min-w-0 flex-1 text-left"
                           onClick={() => setSelected(on ? null : d.id)}
                           aria-expanded={on}
                         >
-                          <span>
-                            <span className="block text-base font-semibold">
-                              {d.qty} × {d.name}
-                            </span>
-                            {d.addonNames.length > 0 && (
-                              <span className="text-muted-foreground block text-sm">
-                                + {d.addonNames.join(" · + ")}
-                              </span>
-                            )}
-                            {d.note && (
-                              <span className="block text-sm text-amber-800 dark:text-amber-300">
-                                {d.note}
-                              </span>
-                            )}
+                          <span className="block text-base font-semibold">
+                            {d.qty} × {d.name}
                           </span>
-                          <span className="font-semibold">
+                          {d.addonNames.length > 0 && (
+                            <span className="text-muted-foreground block text-sm">
+                              + {d.addonNames.join(" · + ")}
+                            </span>
+                          )}
+                          {d.note && (
+                            <span className="block text-sm text-amber-800 dark:text-amber-300">
+                              {d.note}
+                            </span>
+                          )}
+                        </button>
+                        {/* Price top right; the note and the bin under it (owner 2026-12-09). */}
+                        <div className="flex shrink-0 flex-col items-end gap-1">
+                          <span className="font-semibold tabular-nums">
                             {rs(d.unitPriceMinor * BigInt(d.qty))}
                           </span>
-                        </button>
-                        <button
-                          type="button"
-                          aria-label={`Note for ${d.name}`}
-                          title="Note for the kitchen"
-                          onClick={() => setModal({ kind: "note", lineId: d.id })}
-                          className={`inline-flex size-11 shrink-0 items-center justify-center rounded-md border-2 ${
-                            d.note
-                              ? "border-brand bg-brand text-primary-foreground"
-                              : "hover:border-brand"
-                          }`}
-                        >
-                          <StickyNote className="size-5" aria-hidden="true" />
-                        </button>
+                          <div className="flex gap-1">
+                            <button
+                              type="button"
+                              aria-label={`Note for ${d.name}`}
+                              title="Note for the kitchen"
+                              onClick={() => setModal({ kind: "note", lineId: d.id })}
+                              className={`inline-flex size-11 items-center justify-center rounded-md border-2 ${
+                                d.note
+                                  ? "border-brand bg-brand text-primary-foreground"
+                                  : "hover:border-brand"
+                              }`}
+                            >
+                              <StickyNote className="size-5" aria-hidden="true" />
+                            </button>
+                            <button
+                              type="button"
+                              aria-label={`Remove ${d.name}`}
+                              title="Remove"
+                              onClick={() => setDrafts((ds) => ds.filter((x) => x.id !== d.id))}
+                              className="text-destructive hover:border-destructive inline-flex size-11 items-center justify-center rounded-md border-2"
+                            >
+                              <Trash2 className="size-5" aria-hidden="true" />
+                            </button>
+                          </div>
+                        </div>
                       </div>
                       {on && (
                         <div className="mt-2 flex flex-col gap-2">
@@ -972,14 +984,6 @@ export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
                               onClick={() => changeQty(d.id, 1)}
                             >
                               <Plus />
-                            </Button>
-                            <Button
-                              size="touch"
-                              variant="ghost"
-                              className="text-destructive ml-auto"
-                              onClick={() => setDrafts((ds) => ds.filter((x) => x.id !== d.id))}
-                            >
-                              Remove
                             </Button>
                           </div>
                         </div>
@@ -1081,12 +1085,8 @@ export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
               their own band under the totals. A sent order keeps its type, so
               the switch then only shows it. */}
           <div className="border-t p-3">
-            <div className="grid grid-cols-4 gap-3">
-              <div
-                role="radiogroup"
-                aria-label="Order type"
-                className="col-span-3 grid grid-cols-3 gap-3"
-              >
+            <div className="grid grid-cols-2 gap-3">
+              <div role="radiogroup" aria-label="Order type" className="contents">
                 {(["dine_in", "takeaway", "delivery"] as OrderType[]).map((t) => {
                   const on = type === t;
                   const Icon = TYPE_ICON[t];
@@ -1098,7 +1098,7 @@ export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
                       aria-checked={on}
                       disabled={order !== null && !on}
                       onClick={() => !order && chooseType(t)}
-                      className={`flex min-h-20 flex-col items-center justify-center gap-1.5 rounded-xl border-2 px-1 text-sm font-bold shadow-sm transition active:scale-95 disabled:opacity-40 ${
+                      className={`flex min-h-14 items-center justify-center gap-2 rounded-xl border-2 px-2 text-base font-bold shadow-sm transition active:scale-95 disabled:opacity-40 ${
                         on ? "border-ink bg-ink text-ink-foreground" : "bg-card hover:border-brand"
                       }`}
                     >
@@ -1111,7 +1111,7 @@ export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
               <button
                 type="button"
                 onClick={() => setModal({ kind: "more" })}
-                className="bg-card hover:border-brand flex min-h-20 flex-col items-center justify-center gap-1.5 rounded-xl border-2 px-1 text-sm font-bold shadow-sm transition active:scale-95"
+                className="bg-card hover:border-brand flex min-h-14 items-center justify-center gap-2 rounded-xl border-2 px-2 text-base font-bold shadow-sm transition active:scale-95"
               >
                 <Menu className="size-6" aria-hidden="true" />
                 More
@@ -1221,8 +1221,9 @@ export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
                 <Button
                   size="touch"
                   className="bg-busy text-busy-foreground hover:bg-busy/85 h-16 text-xl"
-                  disabled={busy || (drafts.length === 0 && (!order || totals.totalMinor === 0n))}
-                  onClick={() => void onPay()}
+                  disabled={busy || !canPayNow}
+                  title={canPayNow ? undefined : "Send the order first, then open it to pay"}
+                  onClick={onPay}
                 >
                   Pay
                 </Button>
@@ -1256,8 +1257,6 @@ export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
             if (order) return;
             applyContext(next);
             if (then === "send") void send(next).then((saved) => saved && startNew());
-            if (then === "pay")
-              void send(next).then((saved) => saved && setModal({ kind: "pay", order: saved }));
           }}
           onClose={() => setModal(null)}
         />
