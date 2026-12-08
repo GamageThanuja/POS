@@ -21,9 +21,10 @@ describe.skipIf(!adminBase)("socket handshake authentication (integration)", () 
     await owner.begin(async (tx) => {
       await tx`select set_config('app.tenant_id', ${SEED_TENANT_ID}, true)`;
       const [station] = await tx<{ id: string }[]>`select id from stations order by code limit 1`;
-      const [user] = await tx<
-        { id: string }[]
-      >`select id from users where status = 'active' limit 1`;
+      // The idle exemption is for kitchen staff on a kitchen screen only.
+      const [user] = await tx<{ id: string }[]>`
+        select u.id from users u join roles r on r.id = u.role_id
+        where u.status = 'active' and r.code = ${kind === "kds" ? "kitchen" : "waiter"} limit 1`;
       const [d] = await tx<{ id: string }[]>`
         insert into devices (tenant_id, outlet_id, kind, name, status, token_hash, station_id)
         values (${SEED_TENANT_ID}, ${SEED_OUTLET_ID}, ${kind}, ${kind}, 'active', ${sha256(tok(device))},

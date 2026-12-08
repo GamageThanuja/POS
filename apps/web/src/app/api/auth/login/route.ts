@@ -5,7 +5,8 @@ import { env } from "@/env.server";
 import { writeAudit } from "@/lib/server/audit";
 import { requireActiveDevice } from "@/lib/server/auth/device";
 import { checkPin, recordPinFailure } from "@/lib/server/auth/pin";
-import { createSession } from "@/lib/server/auth/session";
+import { createSession, exemptFromIdle } from "@/lib/server/auth/session";
+import { isUniqueViolation } from "@/lib/server/db-errors";
 import { setCookie } from "@/lib/server/cookies";
 import { HttpError, json, readJson, route } from "@/lib/server/http";
 import { clientIp, rateLimit } from "@/lib/server/rate-limit";
@@ -17,7 +18,7 @@ export const dynamic = "force-dynamic";
 
 /** W1 PIN login on a registered device (FR-USR-01, NFR-06). */
 export const POST = route("auth.login", async (req) => {
-  if (!rateLimit(`pin:${clientIp(req)}`, 30, 60_000))
+  if (!rateLimit(`pin:${clientIp(req)}`, 60, 60_000))
     throw new HttpError(429, "rate_limited", "Too many attempts. Wait a minute.");
   const device = await requireActiveDevice(req);
   const body = await readJson(req, loginSchema);
@@ -66,16 +67,23 @@ export const POST = route("auth.login", async (req) => {
         entityId: user.id,
       });
     }
-    const session = await createSession(tx, device, user);
+    const session = await createSession(tx, device, user, requestId);
     await writeAudit(tx, actor, {
       action: "auth.login",
       entityType: "session",
+      entityId: session.id,
       after: { role: user.role },
     });
     return {
       session,
-      idle: device.kind === "kds" ? null : await getIdleLockSeconds(tx, device.outletId),
+      idle: exemptFromIdle(device.kind, user.role)
+        ? null
+        : await getIdleLockSeconds(tx, device.outletId),
     };
+  }).catch((e: unknown) => {
+    // Two people choosing the same new PIN at once: the unique index decides (review fix 7).
+    if (isUniqueViolation(e, "user_outlets_pin_uq")) return "taken" as const;
+    throw e;
   });
   if (outcome === "taken") {
     // Counts as a wrong PIN so the uniqueness answer can't be used to probe other staff PINs.

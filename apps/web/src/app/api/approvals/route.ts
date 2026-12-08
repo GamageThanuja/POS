@@ -9,6 +9,7 @@ import { checkPin } from "@/lib/server/auth/pin";
 import { auditActor, requireSession } from "@/lib/server/auth/session";
 import { badRequest, HttpError, json, readJson, route } from "@/lib/server/http";
 import { getAuthSettings } from "@/lib/server/settings";
+import { clientIp, rateLimit } from "@/lib/server/rate-limit";
 import { inTenant } from "@/lib/server/tenant";
 
 export const dynamic = "force-dynamic";
@@ -31,9 +32,10 @@ export const POST = route("approvals.create", async (req) => {
   };
   const ctx = toCheckContext(body.context);
 
-  const needed = await inTenant(s.tenantId, async (tx) =>
-    checkPermission(await loadMatrix(tx), s.user.role, permission, ctx),
-  );
+  if (!rateLimit(`pin:${clientIp(req)}`, 60, 60_000))
+    throw new HttpError(429, "rate_limited", "Too many attempts. Wait a minute.");
+  const matrix = await inTenant(s.tenantId, (tx) => loadMatrix(tx));
+  const needed = checkPermission(matrix, s.user.role, permission, ctx);
   if (needed === "allow") throw new HttpError(409, "conflict", "No approval is needed for this.");
   if (needed === "deny")
     throw new HttpError(403, "forbidden", "Your role can't do this, even with approval.");
@@ -42,24 +44,22 @@ export const POST = route("approvals.create", async (req) => {
     { id: s.device.id, tenantId: s.tenantId, outletId: s.outletId },
     body.pin,
     "approval",
-    { requestId: s.requestId, actingUserId: s.user.id },
+    {
+      requestId: s.requestId,
+      actingUserId: s.user.id,
+      // A PIN that can't approve this is answered like a wrong one: no "whose PIN" oracle,
+      // and it counts towards the lockout (review fix 1).
+      accept: (u) => u.id !== s.user.id && canApprove(matrix, u.role, permission, ctx),
+      refusal: {
+        status: 401,
+        code: "wrong_pin",
+        message: "Wrong PIN, or this person can't approve this.",
+      },
+    },
   );
   const token = randomToken();
   const grant = await inTenant(s.tenantId, async (tx) => {
     const reason = { code: body.reasonCode, note: body.reasonNote ?? null };
-    if (
-      approver.id === s.user.id ||
-      !canApprove(await loadMatrix(tx), approver.role, permission, ctx)
-    ) {
-      await writeAudit(tx, auditActor(s), {
-        action: "approval.refused",
-        entityType: body.subjectType,
-        entityId: body.subjectId,
-        approverId: approver.id,
-        after: { permission, context: body.context, reason, why: "approver_not_allowed" },
-      });
-      return null;
-    }
     const settings = await getAuthSettings(tx, s.outletId);
     const [row] = await tx.execute<{ id: string; expires_at: Date | string }>(sql`
       insert into approvals (tenant_id, outlet_id, permission, subject_type, subject_id, payload_hash,
@@ -79,7 +79,6 @@ export const POST = route("approvals.create", async (req) => {
     });
     return { expiresAt: new Date(row!.expires_at).toISOString() };
   });
-  if (!grant) throw new HttpError(403, "forbidden", `${approver.name} can't approve this.`);
   return json(
     approvalGrantSchema.parse({
       approvalToken: token,

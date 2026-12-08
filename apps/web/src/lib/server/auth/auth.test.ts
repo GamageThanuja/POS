@@ -74,13 +74,15 @@ describe.skipIf(!enabled)("M2 auth (integration)", () => {
       const waiter = await c.call(routes.approveDevice, "/api/devices/approve", {
         body: { pin: WAITER, registerId },
       });
-      expect(waiter.status).toBe(403);
-      expect(waiter.json.error.message).toMatch(/can't approve devices/);
+      // A real PIN that can't approve gets the same answer as a wrong PIN, and counts (review fix 2).
+      expect(waiter.status).toBe(401);
+      expect(waiter.json.error).toMatchObject({ code: "wrong_pin", attemptsLeft: 4 });
 
       const wrong = await c.call(routes.approveDevice, "/api/devices/approve", {
         body: { pin: "9876", registerId },
       });
-      expect(wrong.json.error).toMatchObject({ code: "wrong_pin", attemptsLeft: 4 });
+      expect(wrong.json.error).toMatchObject({ code: "wrong_pin", attemptsLeft: 3 });
+      expect(wrong.json.error.message).toBe(waiter.json.error.message);
 
       const ok = await c.call(routes.approveDevice, "/api/devices/approve", {
         body: { pin: MANAGER, registerId },
@@ -499,8 +501,9 @@ describe.skipIf(!enabled)("M2 auth (integration)", () => {
       };
       // Cashier may discount up to 10%, so can't approve 20%.
       const cashier = await c.approve({ ...discount, pin: CASHIER });
-      expect(cashier.status).toBe(403);
-      expect(cashier.json.error.message).toMatch(/can't approve this/);
+      expect(cashier.status).toBe(401);
+      expect(cashier.json.error.code).toBe("wrong_pin");
+      expect(cashier.json.error.message).not.toMatch(/Kasun/);
       expect((await c.approve({ ...discount, pin: MANAGER })).status).toBe(201);
 
       const wrong = await c.approve({ ...discount, pin: "1357" });
@@ -524,6 +527,123 @@ describe.skipIf(!enabled)("M2 auth (integration)", () => {
       expect((await c.approve({ ...base, permission: "order.fly" })).status).toBe(400);
       c.csrf = undefined;
       expect((await c.approve({ ...base, permission: "order.void_line" })).status).toBe(403);
+    });
+  });
+
+  describe("review fixes (docs/plans/M2.md, Review)", () => {
+    it("#1 a correct PIN doesn't wipe earlier failures, and your own PIN as approver counts as wrong", async () => {
+      const c = new TestClient();
+      await c.pair(SEED_OUTLET_ID, "tablet");
+      for (let i = 0; i < 3; i++) await c.login("0000");
+      expect((await c.login(WAITER)).status).toBe(200); // granted: refunds only its own attempt
+      const fourth = await c.login("0000");
+      expect(fourth.json.error.attemptsLeft).toBe(1);
+
+      // Requester typing their own PIN into W6: refused like a wrong PIN, and it locks.
+      await c.login(WAITER);
+      const own = await c.approve({
+        permission: "order.void_line",
+        subjectType: "order_line",
+        subjectId: null,
+        payload: {},
+        reasonCode: "x",
+        pin: WAITER,
+      });
+      expect(own.status).toBe(423);
+      expect((await c.login(WAITER)).status).toBe(423);
+    });
+
+    it("#2 wrong pairing PINs are limited per outlet, across many pending devices", async () => {
+      const outlet2 = "019af000-0000-7000-8000-00000000f002";
+      await q(sql`insert into outlets (id, tenant_id, code, name) values (${outlet2}, ${SEED_TENANT_ID}, 'PAIR', 'Pairing test')
+                  on conflict do nothing`);
+      const statuses: number[] = [];
+      for (let d = 0; d < 4; d++) {
+        const c = new TestClient();
+        await c.call(routes.register, "/api/devices/register", {
+          body: { outletId: outlet2, name: `Guesser ${d}`, kind: "tablet" },
+        });
+        for (let i = 0; i < 3; i++) {
+          freshLimits();
+          const r = await c.call(routes.approveDevice, "/api/devices/approve", {
+            body: { pin: String(1000 + d * 10 + i) },
+          });
+          statuses.push(r.status);
+        }
+      }
+      // 10 wrong PINs pause pairing at that outlet: even a fresh device is refused before any PIN check.
+      expect(statuses.slice(0, 10).every((s) => s === 401)).toBe(true);
+      expect(statuses.slice(10).every((s) => s === 423)).toBe(true);
+      const fresh = new TestClient();
+      await fresh.call(routes.register, "/api/devices/register", {
+        body: { outletId: outlet2, name: "Late", kind: "tablet" },
+      });
+      const paused = await fresh.call(routes.approveDevice, "/api/devices/approve", {
+        body: { pin: MANAGER },
+      });
+      expect(paused.status).toBe(423);
+      expect(paused.json.error.lockedUntil).toBeTruthy();
+    });
+
+    it("#3 parallel wrong PINs can't get past the lockout", async () => {
+      const c = new TestClient();
+      await c.pair(SEED_OUTLET_ID, "tablet");
+      const results = await Promise.all(
+        Array.from({ length: 9 }, (_, i) => c.login(String(7000 + i))),
+      );
+      const wrong = results.filter((r) => r.status === 401).length;
+      expect(wrong).toBeLessThanOrEqual(4);
+      expect(results.filter((r) => r.status === 423).length).toBeGreaterThanOrEqual(5);
+      expect((await c.login(WAITER)).status).toBe(423);
+    });
+
+    it("#5 only kitchen staff on a kitchen screen skip the idle lock", async () => {
+      const kds = new TestClient();
+      await kds.pair(SEED_OUTLET_ID, "kds");
+      expect((await kds.login(MANAGER)).json.idleLockSeconds).toBe(120);
+      await q(sql`update sessions set last_seen_at = now() - interval '10 minutes'
+                  where device_id = ${await deviceId(kds)} and revoked_at is null`);
+      expect((await kds.call(routes.session, "/api/auth/session")).status).toBe(401);
+      const actions = await auditActions(await deviceId(kds));
+      expect(actions).toContain("auth.logout"); // #9: the server-side idle end is audited
+    });
+
+    it("#6 two logins at once leave exactly one open session on the device", async () => {
+      const c = new TestClient();
+      await c.pair(SEED_OUTLET_ID, "tablet");
+      const twin = new TestClient();
+      twin.cookies = new Map(c.cookies);
+      await Promise.all([c.login(WAITER), twin.login("4545")]);
+      const [open] = await q<{ n: number }>(sql`
+        select count(*)::int as n from sessions where device_id = ${await deviceId(c)} and revoked_at is null`);
+      expect(open!.n).toBe(1);
+    });
+
+    it("#8 mutations must come from APP_URL's origin, not merely the request's own host", async () => {
+      const c = new TestClient();
+      await c.pair(SEED_OUTLET_ID, "tablet");
+      const r = await c.call(routes.login, "/api/auth/login", {
+        body: { pin: WAITER },
+        headers: { host: "evil.lan", origin: "http://evil.lan" },
+      });
+      expect(r.status).toBe(403);
+    });
+
+    it("#9 login and replaced sessions are audited with the session id", async () => {
+      const c = new TestClient();
+      await c.pair(SEED_OUTLET_ID, "tablet");
+      await c.login(WAITER);
+      await c.login("4545");
+      const rows = await q<{
+        action: string;
+        entity_id: string | null;
+        after: { reason?: string } | null;
+      }>(sql`
+        select action, entity_id, after from audit_log
+        where device_id = ${await deviceId(c)} and action in ('auth.login', 'auth.logout') order by at, id`);
+      expect(rows.map((r) => r.action)).toEqual(["auth.login", "auth.logout", "auth.login"]);
+      expect(rows.every((r) => r.entity_id)).toBe(true);
+      expect(rows[1]!.after?.reason).toBe("replaced");
     });
   });
 });

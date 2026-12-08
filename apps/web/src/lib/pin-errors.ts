@@ -4,10 +4,11 @@ import { ApiClientError } from "./api-client";
 export function pinErrorText(e: unknown): string {
   if (!(e instanceof ApiClientError)) return "Something went wrong. Try again.";
   if (e.code === "wrong_pin") {
+    const base = e.message.endsWith(".") ? e.message : `${e.message}.`;
     const left = e.info.attemptsLeft;
     return left !== undefined && left <= 2
-      ? `Wrong PIN. ${left} ${left === 1 ? "try" : "tries"} left before this device locks.`
-      : "Wrong PIN. Try again.";
+      ? `${base} ${left} ${left === 1 ? "try" : "tries"} left before this device locks.`
+      : `${base} Try again.`;
   }
   return e.message;
 }

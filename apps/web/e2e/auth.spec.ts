@@ -46,7 +46,7 @@ async function pairDevice(
 }
 
 test("pairs a device with a manager PIN; a waiter's PIN can't approve it", async ({ page }) => {
-  const problems = watchConsole(page, [403]);
+  const problems = watchConsole(page, [401]);
   await page.goto("/login");
   await expect(page).toHaveURL(/\/device$/);
   await page.getByLabel("Device name").fill(`E2E tablet ${Date.now()}`);
@@ -56,7 +56,9 @@ test("pairs a device with a manager PIN; a waiter's PIN can't approve it", async
 
   await typePin(page, "4444");
   await page.getByRole("button", { name: "Approve this device" }).click();
-  await expect(page.locator("main").getByRole("alert")).toContainText("can't approve devices");
+  await expect(page.locator("main").getByRole("alert")).toContainText(
+    "Wrong PIN, or not a manager's PIN.",
+  );
 
   await typePin(page, MANAGER);
   await page.getByRole("button", { name: "Approve this device" }).click();
@@ -120,9 +122,13 @@ test("FR-USR-02: the device locks after 2 minutes without a tap", async ({ page 
   await page.getByRole("button", { name: "Log in" }).click();
   await expect(page.getByRole("heading", { name: "Welcome, Nimal" })).toBeVisible();
 
-  // Activity resets the timer.
+  // Activity resets the timer and, at most every 30 s, tells the server (review fix 4).
   await page.clock.fastForward("01:30");
+  const heartbeat = page.waitForRequest(
+    (r) => r.url().endsWith("/api/auth/session") && r.method() === "GET",
+  );
   await page.mouse.click(10, 300);
+  await heartbeat;
   await page.clock.fastForward("01:00");
   await expect(page).toHaveURL(/\/$/);
 

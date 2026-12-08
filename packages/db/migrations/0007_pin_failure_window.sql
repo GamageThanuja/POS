@@ -1,0 +1,1 @@
+ALTER TABLE "devices" ADD COLUMN "failed_pin_since" timestamp with time zone;

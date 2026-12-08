@@ -9,7 +9,12 @@ import { checkPin } from "@/lib/server/auth/pin";
 import { DEVICE_COOKIE_MAX_AGE, setCookie } from "@/lib/server/cookies";
 import { badRequest, HttpError, json, readJson, route } from "@/lib/server/http";
 import { REQUEST_ID_HEADER } from "@/lib/request-id";
+import { clientIp, rateLimit } from "@/lib/server/rate-limit";
 import { inTenant } from "@/lib/server/tenant";
+
+/** Wrong pairing PINs allowed per outlet in the window before pairing pauses (review fix 2). */
+const PAIRING_FAILURES_PER_OUTLET = 10;
+const PAIRING_WINDOW_SECONDS = 15 * 60;
 
 export const dynamic = "force-dynamic";
 
@@ -38,10 +43,40 @@ export const POST = route("devices.approve", async (req) => {
         : "Only a kitchen screen has a station",
     );
 
+  if (!rateLimit(`pin:${clientIp(req)}`, 60, 60_000))
+    throw new HttpError(429, "rate_limited", "Too many attempts. Wait a minute.");
+
   const requestId = req.headers.get(REQUEST_ID_HEADER);
-  const approver = await checkPin(device, body.pin, "pairing", { requestId });
+  // Each pending device has its own lockout counter, so wrong pairing PINs are
+  // also limited per outlet: after too many, pairing pauses for everyone.
+  const { matrix, pausedUntil } = await inTenant(device.tenantId, async (tx) => {
+    const [row] = await tx.execute<{ n: number; oldest: Date | string | null }>(sql`
+      select count(*)::int as n, min(at) as oldest from audit_log
+      where outlet_id = ${device.outletId} and action = 'device.approve_failed'
+        and at > now() - make_interval(secs => ${PAIRING_WINDOW_SECONDS})`);
+    const paused =
+      row && row.n >= PAIRING_FAILURES_PER_OUTLET && row.oldest
+        ? new Date(new Date(row.oldest).getTime() + PAIRING_WINDOW_SECONDS * 1000)
+        : null;
+    return { matrix: await loadMatrix(tx), pausedUntil: paused };
+  });
+  if (pausedUntil) {
+    throw new HttpError(
+      423,
+      "locked",
+      "Too many wrong PINs while pairing. Pairing is paused for a while.",
+      {
+        lockedUntil: pausedUntil.toISOString(),
+      },
+    );
+  }
+  const approver = await checkPin(device, body.pin, "pairing", {
+    requestId,
+    accept: (u) => canApprove(matrix, u.role, "device.approve"),
+    refusal: { status: 401, code: "wrong_pin", message: "Wrong PIN, or not a manager's PIN." },
+  });
   const token = randomToken();
-  const outcome = await inTenant(device.tenantId, async (tx) => {
+  await inTenant(device.tenantId, async (tx) => {
     const actor = {
       tenantId: device.tenantId,
       outletId: device.outletId,
@@ -49,15 +84,6 @@ export const POST = route("devices.approve", async (req) => {
       deviceId: device.id,
       requestId,
     };
-    if (!canApprove(await loadMatrix(tx), approver.role, "device.approve")) {
-      await writeAudit(tx, actor, {
-        action: "device.approve_failed",
-        entityType: "device",
-        entityId: device.id,
-        after: { reason: "role" },
-      });
-      return "denied" as const;
-    }
     const valid = async (table: "registers" | "stations", id: string | undefined) => {
       if (!id) return true;
       const rows = await tx.execute(
@@ -87,14 +113,7 @@ export const POST = route("devices.approve", async (req) => {
         stationId: body.stationId ?? null,
       },
     });
-    return "ok" as const;
   });
-  if (outcome === "denied")
-    throw new HttpError(
-      403,
-      "forbidden",
-      `${approver.name} can't approve devices. A manager must.`,
-    );
   const res = json({ status: "active" });
   setCookie(res, DEVICE_COOKIE, token, DEVICE_COOKIE_MAX_AGE);
   return res;

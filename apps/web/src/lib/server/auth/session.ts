@@ -7,7 +7,7 @@ import { timingSafeEqual } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { env } from "@/env.server";
 import { REQUEST_ID_HEADER } from "@/lib/request-id";
-import type { AuditActor } from "../audit";
+import { writeAudit, type AuditActor } from "../audit";
 import { readCookie } from "../cookies";
 import { getDb } from "../db";
 import { HttpError } from "../http";
@@ -56,25 +56,56 @@ export function auditActor(s: SessionCtx): AuditActor {
   };
 }
 
-/** Opens a session for `user` on `device`, ending whoever was logged in there (one person per device). */
+/** KDS screens stay up all service (M6), but only for kitchen staff (review fix 5). */
+export function exemptFromIdle(kind: DeviceKind, role: Role): boolean {
+  return kind === "kds" && role === "kitchen";
+}
+
+/**
+ * Opens a session for `user` on `device`, ending whoever was logged in there
+ * (one person per device). The device row is locked first so two logins at
+ * once can't both stay open (review fix 6).
+ */
 export async function createSession(
   tx: Transaction,
   device: DeviceCtx,
   user: PinUser,
-): Promise<{ token: string; csrf: string; expiresAt: Date }> {
+  requestId: string | null,
+): Promise<{ id: string; token: string; csrf: string; expiresAt: Date }> {
   const settings = await getAuthSettings(tx, device.outletId);
-  await tx.execute(sql`
+  await tx.execute(sql`select id from devices where id = ${device.id} for update`);
+  const ended = await tx.execute<{ id: string; user_id: string }>(sql`
     update sessions set revoked_at = now(), updated_at = now(), updated_by = ${user.id}
-    where device_id = ${device.id} and revoked_at is null`);
+    where device_id = ${device.id} and revoked_at is null
+    returning id, user_id`);
+  for (const old of ended) {
+    await writeAudit(
+      tx,
+      {
+        tenantId: device.tenantId,
+        outletId: device.outletId,
+        userId: old.user_id,
+        deviceId: device.id,
+        requestId,
+      },
+      {
+        action: "auth.logout",
+        entityType: "session",
+        entityId: old.id,
+        after: { reason: "replaced", by: user.id },
+      },
+    );
+  }
   const token = randomToken();
   const csrf = csrfToken(env().SESSION_SECRET, token);
   const expiresAt = new Date(Date.now() + settings.sessionMaxHours * 3_600_000);
-  await tx.execute(sql`
+  const [row] = await tx.execute<{ id: string }>(sql`
     insert into sessions (tenant_id, user_id, device_id, token_hash, csrf_hash, expires_at, created_by, updated_by)
     values (${device.tenantId}, ${user.id}, ${device.id}, ${sha256(token)}, ${sha256(csrf)},
-            ${expiresAt.toISOString()}, ${user.id}, ${user.id})`);
+            ${expiresAt.toISOString()}, ${user.id}, ${user.id})
+    returning id`);
   await tx.execute(sql`update devices set last_seen_at = now() where id = ${device.id}`);
-  return { token, csrf, expiresAt };
+  return { id: row!.id, token, csrf, expiresAt };
 }
 
 interface Tokens {
@@ -119,12 +150,31 @@ export async function sessionFromTokens(t: Tokens): Promise<SessionCtx> {
       where s.id = ${found.session_id} and s.revoked_at is null and s.expires_at > now()
         and d.token_hash = ${sha256(t.device!)} and d.status = 'active' and u.status = 'active'`);
     if (!row) return null;
-    const idle = row.kind === "kds" ? null : await getIdleLockSeconds(tx, row.outlet_id);
+    const idle = exemptFromIdle(row.kind, row.role)
+      ? null
+      : await getIdleLockSeconds(tx, row.outlet_id);
     const lastSeen = new Date(row.last_seen_at).getTime();
     const now = Date.now();
     if (idle !== null && now - lastSeen > (idle + IDLE_GRACE_SECONDS) * 1000) {
       await tx.execute(
         sql`update sessions set revoked_at = now(), updated_at = now() where id = ${row.id}`,
+      );
+      // The client normally locks first; this records a closed or tampered client (review fix 9).
+      await writeAudit(
+        tx,
+        {
+          tenantId: found.tenant_id,
+          outletId: row.outlet_id,
+          userId: row.user_id,
+          deviceId: row.device_id,
+          requestId: t.requestId ?? null,
+        },
+        {
+          action: "auth.logout",
+          entityType: "session",
+          entityId: row.id,
+          after: { reason: "idle_timeout" },
+        },
       );
       return "idle" as const;
     }

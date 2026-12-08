@@ -11,7 +11,7 @@ import {
   useRef,
   type ReactNode,
 } from "react";
-import { api } from "@/lib/api-client";
+import { api, ApiClientError } from "@/lib/api-client";
 
 interface SessionContextValue {
   session: SessionInfo;
@@ -28,6 +28,8 @@ export function useSession(): SessionContextValue {
 }
 
 const ACTIVITY = ["pointerdown", "keydown", "touchstart", "wheel"] as const;
+/** While someone is using the screen, tell the server at most this often (review fix 4). */
+const HEARTBEAT_MS = 30_000;
 
 /**
  * Holds the signed-in user and locks the device after the idle time
@@ -62,16 +64,28 @@ export function SessionProvider({
     const seconds = initial.idleLockSeconds;
     if (seconds === null) return;
     let timer = setTimeout(() => void lock("idle"), seconds * 1000);
+    let lastBeat = Date.now();
     const reset = () => {
       clearTimeout(timer);
       timer = setTimeout(() => void lock("idle"), seconds * 1000);
+      // The server measures idle time from requests, so screen activity must reach it
+      // even while nothing else is being saved.
+      if (Date.now() - lastBeat > HEARTBEAT_MS) {
+        lastBeat = Date.now();
+        api("/api/auth/session").catch((e: unknown) => {
+          if (e instanceof ApiClientError && e.status === 401) {
+            router.replace("/login");
+            router.refresh();
+          }
+        });
+      }
     };
     for (const e of ACTIVITY) window.addEventListener(e, reset, { passive: true });
     return () => {
       clearTimeout(timer);
       for (const e of ACTIVITY) window.removeEventListener(e, reset);
     };
-  }, [initial.idleLockSeconds, lock]);
+  }, [initial.idleLockSeconds, lock, router]);
 
   const value = useMemo(() => ({ session: initial, lock }), [initial, lock]);
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;

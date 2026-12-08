@@ -12,6 +12,18 @@ import { SEED_OUTLET_ID } from "@pos/db/seed-data";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { freshLimits, TestClient } from "../../../test/client";
 import { ROUTES, type RouteSpec } from "./route-manifest";
+import { deviceFromToken } from "./auth/device";
+import { inTenant } from "./tenant";
+import { sql } from "drizzle-orm";
+
+async function resetLockout(c: TestClient) {
+  const d = await deviceFromToken(c.deviceToken);
+  await inTenant(d!.tenantId, (tx) =>
+    tx.execute(
+      sql`update devices set failed_pin_attempts = 0, failed_pin_since = null, locked_until = null where id = ${d!.id}`,
+    ),
+  );
+}
 
 /**
  * Authorization matrix (prompt §9.4, CLAUDE.md rule 13): every API route ×
@@ -144,7 +156,7 @@ describe.skipIf(!enabled)("authorization matrix (integration)", () => {
       results[role] = r.status;
     }
     const expected = Object.fromEntries(
-      ROLES.map((role) => [role, canApprove(DEFAULT_MATRIX, role, "device.approve") ? 200 : 403]),
+      ROLES.map((role) => [role, canApprove(DEFAULT_MATRIX, role, "device.approve") ? 200 : 401]),
     );
     expect(results).toEqual(expected);
   });
@@ -169,10 +181,14 @@ describe.skipIf(!enabled)("authorization matrix (integration)", () => {
               pin: PINS[approver],
             },
           });
+          // A PIN that can't approve is answered like a wrong PIN (no "whose PIN" oracle).
           const want =
-            approver !== requester && canApprove(DEFAULT_MATRIX, approver, permission) ? 201 : 403;
+            approver !== requester && canApprove(DEFAULT_MATRIX, approver, permission) ? 201 : 401;
           if (r.status !== want)
             failures.push(`${requester} ${permission} by ${approver}: ${r.status} (want ${want})`);
+          // Refusals count towards the device lockout; this test is about roles, not lockout.
+          await resetLockout(clients[requester]);
+          freshLimits();
         }
       }
     }

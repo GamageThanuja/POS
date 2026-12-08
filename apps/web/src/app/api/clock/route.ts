@@ -18,7 +18,7 @@ const timeFmt = new Intl.DateTimeFormat("en-GB", {
 
 /** W1 Clock in / Clock out with a PIN, without logging in (FR-USR-07). */
 export const POST = route("clock", async (req) => {
-  if (!rateLimit(`pin:${clientIp(req)}`, 30, 60_000))
+  if (!rateLimit(`pin:${clientIp(req)}`, 60, 60_000))
     throw new HttpError(429, "rate_limited", "Too many attempts. Wait a minute.");
   const device = await requireActiveDevice(req);
   const body = await readJson(req, clockSchema);

@@ -1,6 +1,7 @@
 import "server-only";
 import type { ApiError, ApiErrorCode } from "@pos/contracts/auth";
 import { type z } from "zod";
+import { env } from "@/env.server";
 import { REQUEST_ID_HEADER } from "@/lib/request-id";
 import { requestLog } from "./log";
 
@@ -42,19 +43,28 @@ export function json(data: unknown, init: ResponseInit = {}): Response {
 
 const MUTATING = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
-/** Same-origin check for mutations: the browser-set Origin must match the host served. */
+/**
+ * Mutations must come from the POS's own origin (APP_URL). Comparing with the
+ * request's Host alone would let a DNS-rebinding page pass (review fix 8).
+ * `next dev` on another port may also use its own host.
+ */
 export function assertSameOrigin(req: Request): void {
+  const { APP_URL, NODE_ENV } = env();
   const origin = req.headers.get("origin");
-  const host = req.headers.get("x-forwarded-host") ?? req.headers.get("host");
-  let originHost: string | undefined;
+  let allowed = false;
   try {
-    originHost = origin ? new URL(origin).host : undefined;
+    if (origin) {
+      const o = new URL(origin);
+      allowed = o.origin === new URL(APP_URL).origin;
+      if (!allowed && NODE_ENV === "development") {
+        const host = req.headers.get("x-forwarded-host") ?? req.headers.get("host");
+        allowed = o.host === host;
+      }
+    }
   } catch {
-    originHost = undefined;
+    allowed = false;
   }
-  if (!originHost || !host || originHost !== host) {
-    throw new HttpError(403, "forbidden", "Cross-site request refused");
-  }
+  if (!allowed) throw new HttpError(403, "forbidden", "Cross-site request refused");
   const type = req.headers.get("content-type") ?? "";
   if (!type.toLowerCase().startsWith("application/json")) {
     throw new HttpError(415 as number, "bad_request", "Send JSON");

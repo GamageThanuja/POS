@@ -207,6 +207,8 @@ export const devices = pgTable(
     tokenHash: bytea(),
     approvedBy: uuid().references(() => users.id),
     failedPinAttempts: integer().notNull().default(0),
+    /** Start of the window the failures are counted in (NFR-06; docs/plans/M2.md review). */
+    failedPinSince: timestamp({ withTimezone: true }),
     lockedUntil: timestamp({ withTimezone: true }),
     lastSeenAt: timestamp({ withTimezone: true }),
     revokedAt: timestamp({ withTimezone: true }),

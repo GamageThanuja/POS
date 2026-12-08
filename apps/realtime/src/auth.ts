@@ -41,19 +41,22 @@ export function sessionAuthenticator(sql: postgres.Sql): Authenticate {
           outlet_id: string;
           device_id: string;
           kind: string;
+          role: string;
           station_id: string | null;
           idle_s: number;
         }[]
       >`
-        select d.outlet_id, d.id as device_id, d.kind, d.station_id,
+        select d.outlet_id, d.id as device_id, d.kind, r.code as role, d.station_id,
                extract(epoch from now() - s.last_seen_at)::int as idle_s
         from sessions s
         join devices d on d.id = s.device_id
         join users u on u.id = s.user_id
+        join roles r on r.id = u.role_id
         where s.id = ${found.session_id} and s.revoked_at is null and s.expires_at > now()
           and d.token_hash = ${sha256(deviceToken)} and d.status = 'active' and u.status = 'active'`;
       if (!row) return null;
-      if (row.kind !== "kds") {
+      // Only kitchen staff on a kitchen screen skip the idle check (same rule as the web app).
+      if (!(row.kind === "kds" && row.role === "kitchen")) {
         const [setting] = await tx<{ idle: number | null }[]>`
           select (value->>'idleLockSeconds')::int as idle from settings
           where outlet_id = ${row.outlet_id} and key = 'ordering' and effective_from <= now()
