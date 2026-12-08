@@ -286,6 +286,9 @@ importers:
       '@pos/config':
         specifier: workspace:*
         version: link:../config
+      '@pos/contracts':
+        specifier: workspace:*
+        version: link:../contracts
       '@pos/core':
         specifier: workspace:*
         version: link:../core
@@ -308,9 +311,6 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
     devDependencies:
-      '@pos/contracts':
-        specifier: workspace:*
-        version: link:../contracts
       '@types/node':
         specifier: 22.20.5
         version: 22.20.5

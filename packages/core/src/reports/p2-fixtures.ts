@@ -2,8 +2,7 @@ import type { ReportBill, ReportInput, ReportPayment, ZShift } from "./sales-rep
 
 /**
  * The sample figures printed on docs/printouts/P2-x-shift-z.png, as report
- * inputs. Shared by the report and layout tests; also used by the web E2E to
- * cross-check the on-screen report.
+ * inputs for the report layout tests.
  */
 
 const rs = (n: number) => BigInt(Math.round(n * 100));

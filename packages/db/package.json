@@ -22,6 +22,7 @@
   },
   "dependencies": {
     "@pos/config": "workspace:*",
+    "@pos/contracts": "workspace:*",
     "@pos/core": "workspace:*",
     "@pos/security": "workspace:*",
     "drizzle-orm": "0.45.4",

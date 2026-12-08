@@ -52,6 +52,11 @@ export const shifts = pgTable(
     closeNote: text(),
     differenceApprovedBy: uuid().references(() => users.id),
     floatLeftMinor: money(),
+    /** The counter's shift whose float this one took over; null = float from the safe (owner decision 2026-12-08). */
+    previousShiftId: uuid().references((): AnyPgColumn => shifts.id),
+    closedBy: uuid().references(() => users.id),
+    /** The shift close report as printed (P2), frozen for reprints. */
+    closeReport: jsonb(),
     version: integer().notNull().default(1),
     ...timestamps,
   },
@@ -66,6 +71,12 @@ export const shifts = pgTable(
       sql`(${t.status} = 'open' and ${t.closedAt} is null) or (${t.status} = 'closed' and ${t.closedAt} is not null and ${t.countedCashMinor} is not null and ${t.expectedCashMinor} is not null and ${t.differenceMinor} = ${t.countedCashMinor} - ${t.expectedCashMinor})`,
     ),
     check("shifts_float_check", sql`${t.openingFloatMinor} >= 0 and ${t.expectedFloatMinor} >= 0`),
+    check(
+      "shifts_close_fields_check",
+      sql`(${t.status} = 'open') = (${t.floatLeftMinor} is null and ${t.closeReport} is null and ${t.closedBy} is null)`,
+    ),
+    check("shifts_float_left_check", sql`${t.floatLeftMinor} is null or ${t.floatLeftMinor} >= 0`),
+    uniqueIndex("shifts_previous_uq").on(t.previousShiftId),
   ],
 );
 
@@ -145,6 +156,10 @@ export const cashMovements = pgTable(
       sql`(${t.kind} = 'payout') = (${t.payoutCategoryId} is not null)`,
     ),
     index("cash_movements_shift_idx").on(t.shiftId),
+    check("cash_movements_handover_check", sql`not ${t.handover} or ${t.kind} = 'drop'`),
+    uniqueIndex("cash_movements_client_uq")
+      .on(t.tenantId, t.clientId)
+      .where(sql`${t.clientId} is not null`),
   ],
 );
 
@@ -291,6 +306,10 @@ export const billLines = pgTable(
     netMinor: money().notNull(),
     serviceChargeMinor: money().notNull(),
     taxMinor: money().notNull(),
+    /** The inclusive taxes inside this line's net, so income by category excludes them (URS §17). */
+    inclusiveTaxMinor: money()
+      .notNull()
+      .default(sql`0`),
     reportGroup: text().notNull(),
     ...timestamps,
   },
