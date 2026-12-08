@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { loginWithPin, watchConsole, ownAddress } from "./helpers";
+import { freeTable, loginWithPin, ownAddress, sendAndReopen, watchConsole } from "./helpers";
 
 /**
  * POS1 end to end (docs/plans/POS1.md §2, W5, W11): PIN → order → payment →
@@ -17,28 +17,7 @@ async function tapItem(page: Page, name: string) {
 
 test.beforeEach(async ({ context }) => ownAddress(context));
 
-/**
- * The first free table on the floor dialog, in any area (runs share the dev
- * database, so no one area is sure to have a free table). Leaves its area open.
- */
-async function freeTable(page: Page): Promise<{ label: string; area: number }> {
-  const floor = page.getByRole("dialog");
-  const tabs = floor.getByRole("tab");
-  await expect(tabs.first()).toBeVisible();
-  const count = await tabs.count();
-  for (let area = 0; area < count; area++) {
-    await tabs.nth(area).click();
-    await expect(tabs.nth(area)).toHaveAttribute("aria-selected", "true");
-    const free = floor.getByRole("button", { name: /^Table [^,]+, Free$/ });
-    if ((await free.count()) > 0) {
-      const label = (await free.first().getAttribute("aria-label"))!.replace(", Free", "");
-      return { label, area };
-    }
-  }
-  throw new Error("No free table on the floor: pay or void the open dine-in orders.");
-}
-
-test("takeaway: tap items, name the customer, pay cash with change, see the receipt", async ({
+test("takeaway: tap items, add a kitchen note, pay cash with change, see the receipt", async ({
   page,
 }) => {
   const problems = watchConsole(page);
@@ -53,12 +32,20 @@ test("takeaway: tap items, name the customer, pay cash with change, see the rece
   // 1,900 + 1,300 = 3,200; takeaway has no service charge; VAT 18% = 576.
   await expect(page.getByTestId("total")).toHaveText("Rs. 3,776.00");
 
-  await page.getByRole("button", { name: "Pay", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Order details" })).toBeVisible();
-  await page.getByLabel("Customer name").fill("Amal");
-  await page.getByRole("button", { name: "Done" }).click();
+  // The note icon opens quick notes plus free text.
+  await order(page).getByRole("button", { name: "Note for Fish & Chips" }).click();
+  const note = page.getByRole("dialog");
+  await note.getByRole("button", { name: "Spicy", exact: true }).click();
+  await note.getByRole("button", { name: "No onion" }).click();
+  await note.getByLabel("Other note").fill("extra lemon");
+  await note.getByRole("button", { name: "Save note" }).click();
+  await expect(order(page).getByText("Spicy, No onion, extra lemon")).toBeVisible();
 
-  await expect(page.getByRole("heading", { name: /^Payment · Amal/ })).toBeVisible();
+  // Takeaway needs no name: it goes by its order number.
+  await page.getByRole("button", { name: "Pay", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: /^Payment · Takeaway · Order \d+/ }),
+  ).toBeVisible();
   await page.getByRole("button", { name: "+5,000" }).click();
   await expect(page.getByTestId("change")).toHaveText("1,224.00");
   await page.getByRole("button", { name: "Complete payment" }).click();
@@ -76,13 +63,13 @@ test("dine-in: add-ons, send to the kitchen, add a round, then pay by card and c
   const problems = watchConsole(page);
   await loginWithPin(page, "2222");
 
-  await page.getByRole("button", { name: "Type & customer" }).click();
   await page.getByRole("radio", { name: "Dine-in" }).click();
-  await page.getByRole("tab", { name: "Terrace" }).click();
-  const free = page.getByRole("button", { name: /^Table T\d$/ }).first();
-  const tableName = (await free.getAttribute("aria-label"))!;
-  await free.click();
-  await page.getByRole("button", { name: "Done" }).click();
+  const { label: tableName } = await freeTable(page);
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: `${tableName}, Free` })
+    .click();
+  await page.getByRole("button", { name: "Skip" }).click();
   await expect(page.getByTestId("order-title")).toHaveText(tableName);
 
   await page.getByRole("button", { name: "Rice & Kottu", exact: true }).click();
@@ -94,13 +81,12 @@ test("dine-in: add-ons, send to the kitchen, add a round, then pay by card and c
   await addons.getByRole("button", { name: "Add · 1,700.00" }).click();
   await expect(order(page).getByText("+ Large · + Cheese")).toBeVisible();
 
-  await page.getByRole("button", { name: "Send to kitchen (1)" }).click();
-  await expect(page.getByText(/Sent to the kitchen · Order \d+/)).toBeVisible();
+  await sendAndReopen(page, 1);
   await expect(order(page).getByText("Round 1 · sent")).toBeVisible();
 
   await page.getByRole("button", { name: "Drinks", exact: true }).click();
   await tapItem(page, "King Coconut");
-  await page.getByRole("button", { name: "Send to kitchen (1)" }).click();
+  await sendAndReopen(page, 1);
   await expect(order(page).getByText("Round 2 · sent")).toBeVisible();
   // 1,700 + 300 = 2,000; SC 10% = 200; VAT 18% × 2,200 = 396; total 2,596.
   await expect(page.getByTestId("total")).toHaveText("Rs. 2,596.00");
@@ -119,10 +105,15 @@ test("dine-in: add-ons, send to the kitchen, add a round, then pay by card and c
   await page.getByRole("button", { name: "New order" }).click();
 
   // The table is free again.
-  await page.getByRole("button", { name: "Type & customer" }).click();
-  await page.getByRole("radio", { name: "Dine-in" }).click();
-  await page.getByRole("tab", { name: "Terrace" }).click();
-  await expect(page.getByRole("button", { name: tableName, exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Floor plan" }).click();
+  const tabs = page.getByRole("dialog").getByRole("tab");
+  await expect(async () => {
+    for (let i = 0; i < (await tabs.count()); i++) {
+      await tabs.nth(i).click();
+      if ((await page.getByRole("button", { name: `${tableName}, Free` }).count()) > 0) return;
+    }
+    throw new Error(`${tableName} is not free yet`);
+  }).toPass();
   expect(problems).toEqual([]);
 });
 
@@ -131,9 +122,7 @@ test("a waiter's void needs a manager PIN (W6)", async ({ page }) => {
   await loginWithPin(page, "4444");
   await page.getByRole("button", { name: "Soups", exact: true }).click();
   await tapItem(page, "Crab Soup");
-  await page.getByRole("button", { name: "Send to kitchen (1)" }).click();
-  await page.getByLabel("Customer name").fill("Void test");
-  await page.getByRole("button", { name: "Done" }).click();
+  await sendAndReopen(page, 1);
   await expect(order(page).getByText("Round 1 · sent")).toBeVisible();
 
   await order(page).getByRole("button", { name: "Void Crab Soup" }).click();
@@ -170,9 +159,7 @@ test("combo, open item and a bill discount within the cashier's limit (FR-ORD-05
   await open.getByRole("button", { name: "No ticket" }).click();
   await open.getByRole("button", { name: "Add · 500.00" }).click();
 
-  await page.getByRole("button", { name: "Send to kitchen (2)" }).click();
-  await page.getByLabel("Customer name").fill("Combo test");
-  await page.getByRole("button", { name: "Done" }).click();
+  await sendAndReopen(page, 2);
   await expect(order(page).getByText("Round 1 · sent")).toBeVisible();
   await expect(order(page).getByText("· Coca-Cola 330ml")).toBeVisible();
 
@@ -201,9 +188,7 @@ test("split by items and pay each part on its own (FR-BIL-02)", async ({ page })
   await page.getByRole("button", { name: "Desserts", exact: true }).click();
   await tapItem(page, "Watalappan");
   await tapItem(page, "Watalappan");
-  await page.getByRole("button", { name: "Send to kitchen (3)" }).click();
-  await page.getByLabel("Customer name").fill("Split test");
-  await page.getByRole("button", { name: "Done" }).click();
+  await sendAndReopen(page, 3);
   await expect(order(page).getByText("Round 1 · sent")).toBeVisible();
 
   await page.getByRole("button", { name: "More" }).click();
@@ -246,7 +231,7 @@ test("floor plan: seat a free table, send, then transfer the order to another ta
 
   await page.getByRole("button", { name: "Mains", exact: true }).click();
   await tapItem(page, "Fish & Chips");
-  await page.getByRole("button", { name: "Send to kitchen (1)" }).click();
+  await sendAndReopen(page, 1);
   await expect(order(page).getByText("Round 1 · sent")).toBeVisible();
 
   await page.getByRole("button", { name: "More" }).click();

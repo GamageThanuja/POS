@@ -130,7 +130,7 @@ export function previewTotals(
 /** What still has to be filled in before the order can be sent (DB rules on orders). */
 export function missingDetails(ctx: OrderContext): string | null {
   if (ctx.type === "dine_in" && !ctx.tableId) return "Choose a table";
-  if (ctx.type !== "dine_in" && !ctx.customerName?.trim()) return "Enter the customer's name";
+  if (ctx.type === "delivery" && !ctx.customerName?.trim()) return "Enter the customer's name";
   if (ctx.type === "delivery" && (!ctx.customerPhone?.trim() || !ctx.deliveryAddress?.trim()))
     return "Enter the phone number and the address";
   return null;

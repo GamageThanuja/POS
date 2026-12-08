@@ -16,7 +16,7 @@ import {
 
 test.beforeEach(async ({ context }) => ownAddress(context));
 
-test("W1: a PIN goes straight to the POS and shows who is logged in; Lock returns to the PIN", async ({
+test("W1: a PIN goes straight to the POS and shows who is logged in; Log out returns to the PIN", async ({
   page,
 }) => {
   const problems = watchConsole(page);
@@ -25,10 +25,14 @@ test("W1: a PIN goes straight to the POS and shows who is logged in; Lock return
   await expect(page.getByRole("button", { name: /Clock/ })).toHaveCount(0);
 
   await loginWithPin(page, "3333");
-  await expect(page.locator("header").getByText("Kasun Jayawardena · Cashier")).toBeVisible();
+  // The header names the user only, not the role.
+  await expect(
+    page.locator("header").getByText("Kasun Jayawardena", { exact: true }),
+  ).toBeVisible();
+  await expect(page.locator("header").getByText(/Cashier/)).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Send to kitchen" })).toBeVisible();
 
-  await page.getByRole("button", { name: "Lock" }).click();
+  await page.getByRole("button", { name: "Log out" }).click();
   await expect(page).toHaveURL(/\/login$/);
   // The browser is a terminal now; the footer names it.
   await expect(page.getByText(/^Terminal \d+ · Counter 1$/)).toBeVisible();
@@ -42,14 +46,14 @@ test("roles come from the PIN: a waiter can send but not pay, a manager can pay"
 }) => {
   const problems = watchConsole(page);
   await loginWithPin(page, "4444");
-  await expect(page.locator("header").getByText("Nimal Silva · Waiter")).toBeVisible();
+  await expect(page.locator("header").getByText("Nimal Silva", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Pay", exact: true })).toHaveCount(0);
-  await page.getByRole("button", { name: "Lock" }).click();
+  await page.getByRole("button", { name: "Log out" }).click();
 
   await expect(page).toHaveURL(/\/login$/);
   await typePin(page, "2222");
   await page.getByRole("button", { name: "Log in" }).click();
-  await expect(page.locator("header").getByText("Kamal Perera · Manager")).toBeVisible();
+  await expect(page.locator("header").getByText("Kamal Perera", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Pay", exact: true })).toBeVisible();
   expect(problems).toEqual([]);
 });

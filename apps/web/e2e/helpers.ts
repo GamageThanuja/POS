@@ -65,3 +65,45 @@ export function realtimeConnected(page: Page): Promise<void> {
     });
   });
 }
+
+/**
+ * Sends the cart, checks it cleared for the next order (owner request
+ * 2026-12-08), and opens the sent order again from Open orders. Returns its number.
+ */
+export async function sendAndReopen(page: Page, items: number): Promise<number> {
+  await page.getByRole("button", { name: `Send to kitchen (${items})` }).click();
+  const sent = page.getByText(/Sent to the kitchen · Order \d+/);
+  await expect(sent).toBeVisible();
+  const n = Number(/Order (\d+)/.exec((await sent.textContent()) ?? "")![1]);
+  await expect(page.getByTestId("total")).toHaveText("Rs. 0.00");
+  await page.getByRole("button", { name: /^Open orders/ }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Search open orders").fill(String(n));
+  await dialog.getByRole("button", { name: new RegExp(`Order ${n} · since`) }).click();
+  await expect(page.getByText(new RegExp(`^Order ${n} · `))).toBeVisible();
+  return n;
+}
+
+/**
+ * A free table on the open floor dialog, in the first area that has one, and
+ * picked at random there so tests running side by side rarely want the same
+ * table (they share the dev database). Leaves that area open.
+ */
+export async function freeTable(page: Page): Promise<{ label: string; area: number }> {
+  const floor = page.getByRole("dialog");
+  const tabs = floor.getByRole("tab");
+  await expect(tabs.first()).toBeVisible();
+  const count = await tabs.count();
+  for (let area = 0; area < count; area++) {
+    await tabs.nth(area).click();
+    await expect(tabs.nth(area)).toHaveAttribute("aria-selected", "true");
+    const free = floor.getByRole("button", { name: /^Table [^,]+, Free$/ });
+    const n = await free.count();
+    if (n > 0) {
+      const pick = free.nth(Math.floor(Math.random() * n));
+      const label = (await pick.getAttribute("aria-label"))!.replace(", Free", "");
+      return { label, area };
+    }
+  }
+  throw new Error("No free table on the floor: pay or void the open dine-in orders.");
+}

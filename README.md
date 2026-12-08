@@ -91,7 +91,7 @@ The `db-backup` service writes `backups/pos-YYYYMMDD-HHMMSS.dump` every night at
 
 ## Seed data and dev PINs
 
-`pnpm db:seed` (and the `migrate` container) loads a demo outlet "My Restaurant": 2 counters, Kitchen and Bar stations, 22 tables in 3 areas, a 66-item menu and placeholder taxes. **Replace "VAT 18% (PLACEHOLDER)" and the 10% service charge with your registered rates before go-live.**
+`pnpm db:seed` (and the `migrate` container) loads the outlet "Beach Park": 2 counters, Kitchen and Bar stations, 22 tables in 3 areas, a 66-item menu, VAT 18% (exclusive) and a 10% service charge on dine-in. The tax number on the bill (`taxNumber` in `packages/db/src/seeds/data.ts`) is still a placeholder.
 
 | Name                | Role              | Dev PIN |
 | ------------------- | ----------------- | ------- |

@@ -49,7 +49,7 @@ describe.skipIf(!adminUrl)("pnpm cli (integration)", () => {
       db: handle.db,
       tenantId: SEED_TENANT_ID,
       outletId: SEED_OUTLET_ID,
-      outletName: "My Restaurant",
+      outletName: "Beach Park",
       close: async () => {},
     };
     manager = await authenticate(withPin("2222"), "Kamal Perera");

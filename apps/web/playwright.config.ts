@@ -7,6 +7,9 @@ const external = process.env.E2E_BASE_URL;
 export default defineConfig({
   testDir: "./e2e",
   fullyParallel: true,
+  // Locally the specs share one `pnpm dev` server (unoptimised builds, argon2 PIN
+  // hashing per login): more than two browsers at once starve it and logins time out.
+  ...(process.env.CI ? {} : { workers: 2 }),
   // `pnpm dev` compiles routes on first use and hashes PINs with argon2id; give it time.
   expect: { timeout: 10_000 },
   timeout: 60_000,

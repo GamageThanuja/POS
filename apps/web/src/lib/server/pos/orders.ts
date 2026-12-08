@@ -374,13 +374,15 @@ export async function createTickets(
 
 // ── Orders ─────────────────────────────────────────────────────────────────
 
+/** "Table 5", "Takeaway · Amal", or "Takeaway · Order 1024" when there is no name. */
 export function orderLabel(o: {
   type: OrderType;
+  number: number;
   table_name: string | null;
   customer_name: string | null;
 }): string {
   if (o.type === "dine_in") return `Table ${o.table_name ?? "?"}`;
-  return `${o.type === "takeaway" ? "Takeaway" : "Delivery"} · ${o.customer_name ?? ""}`;
+  return `${o.type === "takeaway" ? "Takeaway" : "Delivery"} · ${o.customer_name ?? `Order ${o.number}`}`;
 }
 
 async function deliveryCharge(
@@ -469,6 +471,7 @@ export async function createOrder(
   }
   const label = orderLabel({
     type: input.type,
+    number,
     table_name: table?.name ?? null,
     customer_name: customerName,
   });

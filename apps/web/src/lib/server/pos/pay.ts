@@ -282,7 +282,7 @@ export async function loadReceipt(
     splitOf: b.split_of,
     orderNumber: b.order_number,
     type: b.type,
-    label: orderLabel(b),
+    label: orderLabel({ ...b, number: b.order_number }),
     outlet: {
       name: b.outlet_name,
       address: b.address || null,

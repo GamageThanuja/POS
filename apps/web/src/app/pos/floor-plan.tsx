@@ -18,8 +18,8 @@ const STATUS_LABEL: Record<PosTable["status"], string> = {
   bill_printed: "Bill printed",
 };
 const STATUS_CLASS: Record<PosTable["status"], string> = {
-  free: "border-brand/40 bg-background text-foreground",
-  occupied: "border-ink bg-ink text-ink-foreground",
+  free: "border-brand/50 bg-card text-card-foreground",
+  occupied: "border-busy bg-busy text-busy-foreground",
   bill_printed: "border-brand bg-brand text-primary-foreground",
 };
 
@@ -111,7 +111,7 @@ export function FloorPlan({
         aria-pressed={mode.kind === "merge" ? picked : undefined}
         aria-label={`Table ${t.name}, ${own ? "This order" : STATUS_LABEL[t.status]}${t.linkedTo ? `, joined to ${t.linkedTo}` : ""}${t.order ? `, Rs. ${rs(t.order.totalMinor)}` : ""}`}
         onClick={() => tap(t)}
-        className={`flex min-h-20 flex-col items-center justify-center gap-0.5 border-2 p-1 text-center shadow-sm transition active:scale-95 disabled:opacity-60 ${
+        className={`@container flex min-h-20 flex-col items-center justify-center gap-0.5 overflow-hidden border-2 p-1 text-center shadow-sm transition active:scale-95 disabled:opacity-60 ${
           round ? "rounded-full" : "rounded-lg"
         } ${STATUS_CLASS[status]} ${picked ? "ring-brand ring-4 ring-offset-2" : ""} ${
           own ? "outline-brand outline-2 outline-dashed" : ""
@@ -122,8 +122,12 @@ export function FloorPlan({
           <span className="text-xs">+ {t.linkedTo}</span>
         ) : t.order ? (
           <>
-            <span className="text-sm font-semibold tabular-nums">Rs. {rs(t.order.totalMinor)}</span>
-            <span className="text-xs opacity-80">
+            {/* Small tables show the total only (the label still reads it all). */}
+            <span className="text-sm font-semibold tabular-nums @max-[7rem]:text-xs">
+              <span className="@max-[7rem]:hidden">Rs. </span>
+              {rs(t.order.totalMinor)}
+            </span>
+            <span className="text-xs opacity-80 @max-[8rem]:hidden">
               {t.order.guests ? `${t.order.guests} · ` : ""}
               {minutes(t.order.openedAt)} min
               {t.order.waiterName ? ` · ${t.order.waiterName.split(" ")[0]}` : ""}

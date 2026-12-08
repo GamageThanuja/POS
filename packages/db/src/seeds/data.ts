@@ -1,7 +1,7 @@
 /**
  * Phase 1 seed data (docs/PROMPT_PHASE1.md §5.6, docs/plans/M1.md §4).
- * Taxes and service charge are TEST DATA: replace them with the restaurant's
- * real registered rates before go-live (owner decision 2026-12-07).
+ * Taxes and service charge are the owner's rates (2026-12-08): VAT 18%
+ * exclusive and a 10% service charge on dine-in.
  * Dev PINs are for development only and are listed in README.md.
  */
 
@@ -11,11 +11,11 @@ export const SEED_OUTLET_ID = "019af000-0000-7000-8000-000000000002";
 
 export const outlet = {
   code: "MAIN",
-  name: "My Restaurant",
+  name: "Beach Park",
   address: "No. 12, Galle Road, Colombo 03",
   phone: "011 234 5678",
   taxNumber: "TIN-PLACEHOLDER",
-  billHeader: "My Restaurant",
+  billHeader: "Beach Park",
   billFooter: "Thank you, come again!",
 };
 
@@ -135,7 +135,7 @@ export const VAT_CODE = "VAT";
 export const taxes = [
   {
     code: VAT_CODE,
-    name: "VAT 18% (PLACEHOLDER - replace with the registered rate)",
+    name: "VAT 18%",
     ratePercent: "18.0000",
     inclusive: false,
     effectiveFrom: "2026-01-01",

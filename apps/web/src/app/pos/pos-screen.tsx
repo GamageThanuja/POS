@@ -4,6 +4,7 @@ import type {
   MenuItem,
   OpenItemInput,
   OpenOrderSummary,
+  OrderType,
   OrderView,
   PosArea,
   PosMenu,
@@ -14,7 +15,16 @@ import { newId } from "@pos/core/id";
 import { discountPercent } from "@pos/core/order";
 import { Button } from "@pos/ui/components/button";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Ellipsis, LayoutGrid, ListOrdered, Lock, Minus, Plus, Search, Trash2 } from "lucide-react";
+import {
+  LayoutGrid,
+  ListOrdered,
+  LogOut,
+  Minus,
+  Plus,
+  Search,
+  StickyNote,
+  Trash2,
+} from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { ApprovalCancelled, useApproval } from "@/components/approval";
 import { OnlinePill } from "@/components/online-pill";
@@ -22,7 +32,9 @@ import { useSession } from "@/components/session-provider";
 import { api, ApiClientError } from "@/lib/api-client";
 import { hhmm, rs } from "@/lib/format";
 import { AddonDialog } from "./addon-dialog";
-import { DetailsDialog } from "./details-dialog";
+import { DeliveryDialog } from "./delivery-dialog";
+import { NoteDialog } from "./note-dialog";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { FloorPlan, MoveItemsDialog, type FloorMode } from "./floor-plan";
 import { useRealtime } from "@/lib/use-realtime";
 import {
@@ -50,17 +62,10 @@ import { ReceiptDialog } from "./receipt-dialog";
 import { SplitDialog, type SplitRequest } from "./split-dialog";
 import { VoidDialog } from "./void-dialog";
 
-const ROLE_LABEL: Record<string, string> = {
-  owner: "Owner",
-  manager: "Manager",
-  cashier: "Cashier",
-  waiter: "Waiter",
-  kitchen: "Kitchen",
-};
-
 type Notice = { kind: "error" | "ok"; text: string } | null;
 type Modal =
-  | { kind: "details"; then?: "send" | "pay" }
+  | { kind: "delivery"; then?: "send" | "pay" }
+  | { kind: "note"; lineId: string }
   | { kind: "addons"; item: MenuItem }
   | { kind: "orders" }
   | { kind: "pay"; order: OrderView; part?: SplitPartView }
@@ -124,7 +129,7 @@ export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
   const tablesQ = useQuery({
     queryKey: ["tables"],
     queryFn: () => api<{ areas: PosArea[] }>("/api/pos/tables"),
-    enabled: modal?.kind === "floor" || modal?.kind === "details",
+    enabled: modal?.kind === "floor",
     refetchInterval: 15_000,
   });
   const [notice, setNotice] = useState<Notice>(null);
@@ -388,13 +393,22 @@ export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
     }
   };
 
+  /** What a new order still needs: a table (floor plan) or the delivery details. */
+  const askDetails = (then: "send" | "pay") => {
+    if (ctx.type === "dine_in") {
+      setNotice({ kind: "error", text: "Choose a table for this order." });
+      setModal({ kind: "floor", mode: { kind: "open" } });
+    } else setModal({ kind: "delivery", then });
+  };
+
+  /** Owner request 2026-12-08: after Send the cart clears for the next order. */
   const onSend = async () => {
-    if (!order && missingDetails(ctx)) return setModal({ kind: "details", then: "send" });
-    await send();
+    if (!order && missingDetails(ctx)) return askDetails("send");
+    if (await send()) startNew();
   };
 
   const onPay = async () => {
-    if (!order && missingDetails(ctx)) return setModal({ kind: "details", then: "pay" });
+    if (!order && missingDetails(ctx)) return askDetails("pay");
     const saved = drafts.length > 0 ? await send() : order;
     if (!saved) return;
     const part = saved.splits.find((p) => p.status === "open");
@@ -703,12 +717,19 @@ export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
   const orderTitle = order
     ? order.table
       ? `Table ${[order.table, ...order.linkedTables].map((t) => t.name).join(" + ")}`
-      : `${TYPE_LABEL[order.type]} · ${order.customerName ?? ""}`
+      : `${TYPE_LABEL[order.type]} · ${order.customerName ?? `Order ${order.number}`}`
     : ctx.type === "dine_in"
       ? ctx.tableName
         ? `Table ${ctx.tableName}`
         : "Dine-in · choose a table"
       : `${TYPE_LABEL[ctx.type]}${ctx.customerName ? ` · ${ctx.customerName}` : ""}`;
+  /** The cart's type switch: dine-in picks a table, delivery asks who and where. */
+  const chooseType = (t: OrderType) => {
+    setNotice(null);
+    if (t === "dine_in") setModal({ kind: "floor", mode: { kind: "open" } });
+    else if (t === "delivery") setModal({ kind: "delivery" });
+    else applyContext({ type: "takeaway" });
+  };
   const openCount = ordersQ.data?.orders.length ?? 0;
 
   return (
@@ -746,14 +767,35 @@ export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
                   : `New order · ${TYPE_LABEL[ctx.type]}`}
               </p>
             </div>
-            <Button
-              size="touch"
-              variant="outline"
-              className="border-2"
-              onClick={() => setModal({ kind: "details" })}
-            >
-              {order ? "Details" : "Type & customer"}
-            </Button>
+            {!order && (
+              <div
+                role="radiogroup"
+                aria-label="Order type"
+                className="bg-muted flex rounded-lg border p-1"
+              >
+                {(["takeaway", "dine_in", "delivery"] as OrderType[]).map((t) => (
+                  <button
+                    key={t}
+                    type="button"
+                    role="radio"
+                    aria-checked={ctx.type === t}
+                    onClick={() => chooseType(t)}
+                    className={`min-h-11 rounded-md px-3 text-sm font-bold ${
+                      ctx.type === t ? "bg-ink text-ink-foreground shadow-sm" : ""
+                    }`}
+                  >
+                    {TYPE_LABEL[t]}
+                  </button>
+                ))}
+              </div>
+            )}
+            {order?.type === "delivery" && (
+              <p className="text-muted-foreground w-full text-sm">
+                {order.customerName}
+                {order.customerPhone ? ` · ${order.customerPhone}` : ""}
+                {order.deliveryAddress ? ` · ${order.deliveryAddress}` : ""}
+              </p>
+            )}
           </div>
 
           <div className="min-h-0 flex-1 overflow-y-auto p-3">
@@ -876,31 +918,46 @@ export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
                       key={d.id}
                       className={`my-1 rounded-lg border-2 p-2 ${on ? "border-brand bg-brand-soft" : "border-transparent"}`}
                     >
-                      <button
-                        type="button"
-                        className="flex w-full items-start justify-between gap-2 text-left"
-                        onClick={() => setSelected(on ? null : d.id)}
-                        aria-expanded={on}
-                      >
-                        <span>
-                          <span className="block text-base font-semibold">
-                            {d.qty} × {d.name}
+                      <div className="flex items-start gap-1">
+                        <button
+                          type="button"
+                          className="flex flex-1 items-start justify-between gap-2 text-left"
+                          onClick={() => setSelected(on ? null : d.id)}
+                          aria-expanded={on}
+                        >
+                          <span>
+                            <span className="block text-base font-semibold">
+                              {d.qty} × {d.name}
+                            </span>
+                            {d.addonNames.length > 0 && (
+                              <span className="text-muted-foreground block text-sm">
+                                + {d.addonNames.join(" · + ")}
+                              </span>
+                            )}
+                            {d.note && (
+                              <span className="block text-sm text-amber-800 dark:text-amber-300">
+                                {d.note}
+                              </span>
+                            )}
                           </span>
-                          {d.addonNames.length > 0 && (
-                            <span className="text-muted-foreground block text-sm">
-                              + {d.addonNames.join(" · + ")}
-                            </span>
-                          )}
-                          {d.note && (
-                            <span className="block text-sm text-amber-800 dark:text-amber-300">
-                              {d.note}
-                            </span>
-                          )}
-                        </span>
-                        <span className="font-semibold">
-                          {rs(d.unitPriceMinor * BigInt(d.qty))}
-                        </span>
-                      </button>
+                          <span className="font-semibold">
+                            {rs(d.unitPriceMinor * BigInt(d.qty))}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Note for ${d.name}`}
+                          title="Note for the kitchen"
+                          onClick={() => setModal({ kind: "note", lineId: d.id })}
+                          className={`inline-flex size-11 shrink-0 items-center justify-center rounded-md border-2 ${
+                            d.note
+                              ? "border-brand bg-brand text-primary-foreground"
+                              : "hover:border-brand"
+                          }`}
+                        >
+                          <StickyNote className="size-5" aria-hidden="true" />
+                        </button>
+                      </div>
                       {on && (
                         <div className="mt-2 flex flex-col gap-2">
                           <div className="flex items-center gap-2">
@@ -937,18 +994,6 @@ export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
                               Remove
                             </Button>
                           </div>
-                          <input
-                            className="bg-background h-11 rounded-md border-2 px-3"
-                            placeholder="Note for the kitchen (e.g. less spicy)"
-                            aria-label={`Note for ${d.name}`}
-                            maxLength={140}
-                            value={d.note}
-                            onChange={(e) =>
-                              setDrafts((ds) =>
-                                ds.map((x) => (x.id === d.id ? { ...x, note: e.target.value } : x)),
-                              )
-                            }
-                          />
                         </div>
                       )}
                     </div>
@@ -1048,7 +1093,7 @@ export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
               className="mt-2 w-full border-2"
               onClick={() => setModal({ kind: "more" })}
             >
-              <Ellipsis aria-hidden="true" /> More
+              More
             </Button>
           </div>
         </section>
@@ -1135,7 +1180,7 @@ export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
           <div className="border-t p-3">
             <p
               role={notice?.kind === "error" ? "alert" : "status"}
-              className={`mb-2 min-h-6 font-medium ${notice?.kind === "error" ? "text-destructive" : "text-green-800 dark:text-green-400"}`}
+              className={`mb-2 min-h-6 font-medium ${notice?.kind === "error" ? "text-destructive" : "text-brand"}`}
             >
               {notice?.text}
             </p>
@@ -1153,7 +1198,7 @@ export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
               {canPay && (
                 <Button
                   size="touch"
-                  className="bg-ink text-ink-foreground hover:bg-ink/85 h-16 text-xl"
+                  className="bg-busy text-busy-foreground hover:bg-busy/85 h-16 text-xl"
                   disabled={busy || (drafts.length === 0 && (!order || totals.totalMinor === 0n))}
                   onClick={() => void onPay()}
                 >
@@ -1179,21 +1224,29 @@ export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
           onClose={() => setModal(null)}
         />
       )}
-      {modal?.kind === "details" && (
-        <DetailsDialog
+      {modal?.kind === "delivery" && (
+        <DeliveryDialog
           initial={ctx}
-          areas={tablesQ.data?.areas ?? []}
           menu={menu}
-          lockType={order !== null}
-          onOpenOrder={openOrder}
           onSave={(next) => {
             const then = modal.then;
             setModal(null);
             if (order) return;
             applyContext(next);
-            if (then === "send") void send(next);
+            if (then === "send") void send(next).then((saved) => saved && startNew());
             if (then === "pay")
               void send(next).then((saved) => saved && setModal({ kind: "pay", order: saved }));
+          }}
+          onClose={() => setModal(null)}
+        />
+      )}
+      {modal?.kind === "note" && (
+        <NoteDialog
+          itemName={drafts.find((d) => d.id === modal.lineId)?.name ?? ""}
+          note={drafts.find((d) => d.id === modal.lineId)?.note ?? ""}
+          onSave={(note) => {
+            setDrafts((ds) => ds.map((x) => (x.id === modal.lineId ? { ...x, note } : x)));
+            setModal(null);
           }}
           onClose={() => setModal(null)}
         />
@@ -1210,8 +1263,9 @@ export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
               return;
             }
             setModal(null);
+            setNotice(null);
             setOrderId(null);
-            setCtx({
+            applyContext({
               type: "dine_in",
               tableId: t.id,
               tableName: t.name,
@@ -1410,19 +1464,17 @@ function Shell({
   const { session } = useSession();
   return (
     <div className="flex h-dvh flex-col">
-      <header className="border-brand bg-ink flex min-h-16 flex-wrap items-center justify-between gap-3 border-b-4 px-4 py-2 text-white">
+      <header className="border-brand bg-ink text-ink-foreground flex min-h-16 flex-wrap items-center justify-between gap-3 border-b-4 px-4 py-2">
         <div className="flex flex-wrap items-center gap-3">
           <span className="text-lg font-bold">{session.device.name}</span>
           {left}
         </div>
         <div className="flex items-center gap-3">
           <OnlinePill />
-          <span className="text-base">
-            <strong>{session.user.name}</strong> ·{" "}
-            {ROLE_LABEL[session.user.role] ?? session.user.role}
-          </span>
+          <strong className="text-base">{session.user.name}</strong>
+          <ThemeToggle />
           <Button size="touch" variant="secondary" onClick={onLock}>
-            <Lock aria-hidden="true" /> Lock
+            <LogOut aria-hidden="true" /> Log out
           </Button>
         </div>
       </header>

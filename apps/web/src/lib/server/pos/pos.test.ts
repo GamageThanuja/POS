@@ -143,6 +143,35 @@ describe.skipIf(!enabled)("POS1 orders and payment (integration)", () => {
     expect(n(p2.json.number)).toBe(n(p.json.number) + 1);
   });
 
+  it("takeaway needs no name and goes by its order number; delivery still needs one (owner 2026-12-08)", async () => {
+    const r = await create(cashier, { type: "takeaway", lines: [line("MN01")] });
+    expect(r.status, JSON.stringify(r.json)).toBe(201);
+    expect(r.json.customerName).toBeNull();
+    const [ticket] = await q<{ table_label: string }>(
+      sql`select table_label from kitchen_tickets where order_id = ${r.json.id}`,
+    );
+    expect(ticket?.table_label).toBe(`Takeaway · Order ${r.json.number}`);
+    const listed = await cashier.call(listRoute, "/api/orders");
+    expect(listed.json.orders.find((o: { id: string }) => o.id === r.json.id)?.label).toBe(
+      `Takeaway · Order ${r.json.number}`,
+    );
+
+    const d = await create(cashier, {
+      type: "delivery",
+      customerPhone: "0771234567",
+      deliveryAddress: "No. 5, Beach Road",
+      lines: [line("MN01")],
+    });
+    expect(d.status).toBe(400);
+    // The database refuses a delivery without a name too (migration 0011).
+    const refused = await q(sql`
+      update orders set type = 'delivery', customer_phone = '0771234567', delivery_address = 'x'
+      where id = ${r.json.id}`).catch((e: Error) => e);
+    expect(
+      (refused as Error & { cause?: { constraint_name?: string } }).cause?.constraint_name,
+    ).toBe("orders_delivery_customer_check");
+  });
+
   it("dine-in: service charge, Rs. 1 rounding line, rounds, kitchen tickets per station, table freed after payment", async () => {
     const table = await freeTable(waiter);
     const r = await create(waiter, {

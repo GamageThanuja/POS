@@ -5,63 +5,81 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/*
+ * Owner palette (2026-12-08): #220633 plum, #1e4308 forest, #2c600c green,
+ * #6b8f54 sage, #e9efe6 mist. Light mode is mist with plum text and green
+ * actions; dark mode is deep plum with mist text and sage accents. "ink" is
+ * the chrome (top bar, selected tabs); "busy" fills occupied tables so they
+ * stand out from the floor in both modes.
+ */
 :root {
   --radius: 0.625rem;
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.13 0.01 150);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.52 0.15 150);
-  --primary-foreground: oklch(0.99 0 0);
-  --secondary: oklch(0.96 0.02 150);
-  --secondary-foreground: oklch(0.18 0.02 150);
-  --muted: oklch(0.965 0.01 150);
-  --muted-foreground: oklch(0.52 0 0);
-  --accent: oklch(0.95 0.04 150);
-  --accent-foreground: oklch(0.3 0.08 150);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.9 0.02 150);
-  --input: oklch(0.9 0.02 150);
-  --ring: oklch(0.62 0.16 150);
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-accent: oklch(0.94 0 0);
-  --ink: oklch(0.1 0 0);
-  --ink-foreground: oklch(0.98 0 0);
-  --brand: oklch(0.52 0.15 150);
-  --brand-soft: oklch(0.95 0.05 150);
-  --sidebar-border: oklch(0.922 0 0);
+  --plum: #220633;
+  --forest: #1e4308;
+  --green: #2c600c;
+  --sage: #6b8f54;
+  --mist: #e9efe6;
+
+  --background: #f6f9f4;
+  --foreground: var(--plum);
+  --card: #ffffff;
+  --card-foreground: var(--plum);
+  --popover: #ffffff;
+  --popover-foreground: var(--plum);
+  --primary: var(--green);
+  --primary-foreground: #ffffff;
+  --secondary: var(--mist);
+  --secondary-foreground: var(--plum);
+  --muted: var(--mist);
+  --muted-foreground: color-mix(in oklab, var(--plum) 62%, white);
+  --accent: color-mix(in oklab, var(--sage) 18%, white);
+  --accent-foreground: var(--forest);
+  --destructive: #b42318;
+  --border: color-mix(in oklab, var(--sage) 38%, white);
+  --input: color-mix(in oklab, var(--sage) 38%, white);
+  --ring: var(--sage);
+  --sidebar: var(--mist);
+  --sidebar-foreground: var(--plum);
+  --sidebar-accent: color-mix(in oklab, var(--sage) 18%, white);
+  --sidebar-border: color-mix(in oklab, var(--sage) 38%, white);
+  --ink: var(--plum);
+  --ink-foreground: var(--mist);
+  --brand: var(--green);
+  --brand-soft: color-mix(in oklab, var(--sage) 22%, white);
+  --busy: var(--plum);
+  --busy-foreground: var(--mist);
 }
 
 .dark {
-  --background: oklch(0.12 0.01 150);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.17 0.015 150);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.17 0.015 150);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.68 0.17 150);
-  --primary-foreground: oklch(0.12 0.01 150);
-  --secondary: oklch(0.24 0.02 150);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.24 0.02 150);
-  --muted-foreground: oklch(0.72 0 0);
-  --accent: oklch(0.28 0.05 150);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 12%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.6 0.16 150);
-  --sidebar: oklch(0.18 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --ink: oklch(0.06 0 0);
-  --ink-foreground: oklch(0.98 0 0);
-  --brand: oklch(0.68 0.17 150);
-  --brand-soft: oklch(0.26 0.06 150);
-  --sidebar-border: oklch(1 0 0 / 10%);
+  --background: color-mix(in oklab, var(--plum) 70%, black);
+  --foreground: var(--mist);
+  --card: var(--plum);
+  --card-foreground: var(--mist);
+  --popover: var(--plum);
+  --popover-foreground: var(--mist);
+  --primary: var(--green);
+  --primary-foreground: #ffffff;
+  --secondary: color-mix(in oklab, var(--plum) 75%, var(--sage));
+  --secondary-foreground: var(--mist);
+  --muted: color-mix(in oklab, var(--plum) 85%, var(--sage));
+  --muted-foreground: color-mix(in oklab, var(--mist) 70%, var(--plum));
+  --accent: color-mix(in oklab, var(--plum) 70%, var(--sage));
+  --accent-foreground: var(--mist);
+  --destructive: #f97066;
+  --border: color-mix(in oklab, var(--plum) 55%, var(--sage));
+  --input: color-mix(in oklab, var(--plum) 55%, var(--sage));
+  --ring: var(--sage);
+  --sidebar: var(--plum);
+  --sidebar-foreground: var(--mist);
+  --sidebar-accent: color-mix(in oklab, var(--plum) 70%, var(--sage));
+  --sidebar-border: color-mix(in oklab, var(--plum) 55%, var(--sage));
+  --ink: var(--forest);
+  --ink-foreground: var(--mist);
+  --brand: var(--sage);
+  --brand-soft: color-mix(in oklab, var(--plum) 60%, var(--green));
+  /* Busy tables must stand out from the dark floor: mist on plum would vanish. */
+  --busy: var(--mist);
+  --busy-foreground: var(--plum);
 }
 
 @theme inline {
@@ -95,6 +113,8 @@
   --color-ink-foreground: var(--ink-foreground);
   --color-brand: var(--brand);
   --color-brand-soft: var(--brand-soft);
+  --color-busy: var(--busy);
+  --color-busy-foreground: var(--busy-foreground);
 }
 
 @layer base {

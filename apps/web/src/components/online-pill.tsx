@@ -6,8 +6,8 @@ export function OnlinePill() {
   const online = useOnline();
   return (
     <span
-      className={`inline-flex h-9 items-center gap-2 rounded-full px-4 text-sm font-semibold text-white ${
-        online ? "bg-green-700" : "bg-red-700"
+      className={`inline-flex h-9 items-center gap-2 rounded-full px-4 text-sm font-semibold ${
+        online ? "bg-primary text-primary-foreground" : "bg-destructive text-white"
       }`}
       role="status"
     >

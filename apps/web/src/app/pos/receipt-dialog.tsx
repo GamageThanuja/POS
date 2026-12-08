@@ -34,8 +34,7 @@ export function ReceiptDialog({
             "Not a receipt. Print it for the guest to check."
           ) : BigInt(receipt.changeMinor) > 0n ? (
             <>
-              Change:{" "}
-              <strong className="text-2xl text-green-700">Rs. {rs(receipt.changeMinor)}</strong>
+              Change: <strong className="text-brand text-2xl">Rs. {rs(receipt.changeMinor)}</strong>
             </>
           ) : (
             "No change due."

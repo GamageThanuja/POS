@@ -143,10 +143,13 @@ export function PaymentDialog({
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
       <DialogContent className="max-w-5xl p-0" aria-describedby="pay-help">
-        <div className="border-brand bg-ink flex items-center justify-between gap-3 rounded-t-xl border-b-4 px-6 py-4 text-white">
+        <div className="border-brand bg-ink text-ink-foreground flex items-center justify-between gap-3 rounded-t-xl border-b-4 px-6 py-4">
           <DialogTitle className="text-xl font-bold">
-            Payment · {order.table ? `Table ${order.table.name}` : (order.customerName ?? "")} ·
-            Order {order.number}
+            Payment ·{" "}
+            {order.table
+              ? `Table ${order.table.name}`
+              : (order.customerName ?? (order.type === "delivery" ? "Delivery" : "Takeaway"))}{" "}
+            · Order {order.number}
             {part ? ` · Part ${part.part}` : ""}
           </DialogTitle>
           <DialogDescription id="pay-help" className="sr-only">
@@ -193,7 +196,7 @@ export function PaymentDialog({
               </div>
               <div className="text-right">
                 <p className="text-muted-foreground">Change</p>
-                <p className="text-3xl font-bold text-green-700" data-testid="change">
+                <p className="text-brand text-3xl font-bold" data-testid="change">
                   {rs(change)}
                 </p>
               </div>

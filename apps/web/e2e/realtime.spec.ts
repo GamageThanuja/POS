@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { loginWithPin, ownAddress, realtimeUp } from "./helpers";
+import { freeTable, loginWithPin, ownAddress, realtimeUp, sendAndReopen } from "./helpers";
 
 /**
  * FR-TBL-05: a table change shows on every device within 2 seconds, pushed
@@ -21,32 +21,23 @@ test("another device's floor plan shows a seated table within 2 seconds (FR-TBL-
   await loginWithPin(waiter, "2222");
   await loginWithPin(watcher, "3333");
 
-  await watcher.getByRole("button", { name: "Floor plan" }).click();
-  await watcher
-    .getByRole("dialog")
-    .getByRole("tab", { name: /^Terrace/ })
-    .click();
-
   await waiter.getByRole("button", { name: "Floor plan" }).click();
+  const { label: table, area } = await freeTable(waiter);
+  await watcher.getByRole("button", { name: "Floor plan" }).click();
+  await watcher.getByRole("dialog").getByRole("tab").nth(area).click();
+  await expect(watcher.getByRole("button", { name: `${table}, Free` })).toBeVisible();
   await waiter
     .getByRole("dialog")
-    .getByRole("tab", { name: /^Terrace/ })
+    .getByRole("button", { name: `${table}, Free` })
     .click();
-  const free = waiter
-    .getByRole("dialog")
-    .getByRole("button", { name: /, Free$/ })
-    .last();
-  const table = (await free.getAttribute("aria-label"))!.replace(", Free", "");
-  await expect(watcher.getByRole("button", { name: `${table}, Free` })).toBeVisible();
-  await free.click();
   await waiter.getByRole("button", { name: "Skip" }).click();
   await waiter.getByRole("button", { name: "Mains", exact: true }).click();
   await waiter
     .getByRole("region", { name: "Menu" })
     .getByRole("button", { name: /^Fish & Chips/ })
     .click();
-  await waiter.getByRole("button", { name: "Send to kitchen (1)" }).click();
-  await expect(waiter.getByText("Round 1 · sent")).toBeVisible();
+  // The watcher sees it while the waiter's cart clears for the next order.
+  await sendAndReopen(waiter, 1);
 
   await expect(
     watcher.getByRole("button", { name: new RegExp(`^${table}, Occupied`) }),

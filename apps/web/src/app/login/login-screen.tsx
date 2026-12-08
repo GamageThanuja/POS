@@ -110,7 +110,7 @@ export function LoginScreen({
 
   return (
     <main className="grid min-h-dvh grid-cols-1 md:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
-      <section className="border-brand bg-ink flex flex-col justify-between gap-8 border-r-4 p-8 text-white md:p-12">
+      <section className="border-brand bg-ink text-ink-foreground flex flex-col justify-between gap-8 border-r-4 p-8 md:p-12">
         <div className="flex flex-col gap-10">
           <h1 className="text-4xl font-bold tracking-wide uppercase">
             <span className="text-brand">●</span> {outletName}
@@ -138,7 +138,7 @@ export function LoginScreen({
         <p
           role={message?.kind === "error" || lockedFor > 0 ? "alert" : "status"}
           className={`min-h-7 text-center text-lg font-medium ${
-            message?.kind === "ok" && lockedFor === 0 ? "text-green-800" : "text-destructive"
+            message?.kind === "ok" && lockedFor === 0 ? "text-brand" : "text-destructive"
           }`}
         >
           {lockedFor > 0 ? `Too many wrong PINs. Try again in ${mmss(lockedFor)}.` : message?.text}
@@ -146,7 +146,7 @@ export function LoginScreen({
         {step === "pin" ? (
           <Button
             size="touch"
-            className="w-full max-w-sm"
+            className="w-40 text-lg"
             disabled={disabled || pin.length < 4}
             onClick={submit}
           >

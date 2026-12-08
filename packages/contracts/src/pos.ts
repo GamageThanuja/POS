@@ -204,7 +204,8 @@ export const createOrderSchema = z
   .superRefine((v, ctx) => {
     if (v.type === "dine_in" && !v.tableId)
       ctx.addIssue({ code: "custom", path: ["tableId"], message: "Choose a table" });
-    if (v.type !== "dine_in" && !v.customerName)
+    // Takeaway goes by its order number; a name is optional (owner 2026-12-08).
+    if (v.type === "delivery" && !v.customerName)
       ctx.addIssue({
         code: "custom",
         path: ["customerName"],

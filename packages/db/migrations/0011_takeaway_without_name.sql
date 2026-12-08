@@ -1,0 +1,2 @@
+ALTER TABLE "orders" DROP CONSTRAINT "orders_takeaway_check";--> statement-breakpoint
+ALTER TABLE "orders" ADD CONSTRAINT "orders_delivery_customer_check" CHECK ("orders"."type" <> 'delivery' or "orders"."customer_name" is not null);

@@ -111,7 +111,11 @@ export const orders = pgTable(
       "orders_delivery_check",
       sql`${t.type} <> 'delivery' or (${t.customerPhone} is not null and ${t.deliveryAddress} is not null)`,
     ),
-    check("orders_takeaway_check", sql`${t.type} = 'dine_in' or ${t.customerName} is not null`),
+    // Takeaway needs no name (owner 2026-12-08: it goes by its order number); delivery does.
+    check(
+      "orders_delivery_customer_check",
+      sql`${t.type} <> 'delivery' or ${t.customerName} is not null`,
+    ),
     check("orders_guests_check", sql`${t.guests} is null or ${t.guests} >= 0`),
     check("orders_delivery_charge_check", sql`${t.deliveryChargeMinor} >= 0`),
     check("orders_version_check", sql`${t.version} > 0`),

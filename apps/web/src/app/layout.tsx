@@ -4,15 +4,15 @@ import { Providers } from "@/components/providers";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: { default: "Restaurant POS", template: "%s · Restaurant POS" },
+  title: { default: "Beach Park POS", template: "%s · Beach Park POS" },
   description:
     "Restaurant point of sale: floor plan, orders, kitchen display, billing and cash control",
 };
 
 export const viewport: Viewport = {
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#ffffff" },
-    { media: "(prefers-color-scheme: dark)", color: "#0a0a0a" },
+    { media: "(prefers-color-scheme: light)", color: "#220633" },
+    { media: "(prefers-color-scheme: dark)", color: "#1e4308" },
   ],
 };
 
