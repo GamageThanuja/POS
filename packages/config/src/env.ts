@@ -57,6 +57,15 @@ export const serverEnvSchema = z.object({
   UPLOADS_DIR: nonEmpty.default("/data/uploads"),
   /** Internal URL the web app uses to reach apps/realtime health. */
   REALTIME_INTERNAL_URL: z.url().default("http://localhost:4000"),
+  /**
+   * Where browsers reach apps/realtime (FR-TBL-05): "same-origin" behind Caddy,
+   * a URL such as http://localhost:4000 under `pnpm dev`, or unset when there is
+   * no realtime service (screens then fall back to polling).
+   */
+  REALTIME_PUBLIC_URL: z
+    .union([z.literal("same-origin"), z.url()])
+    .optional()
+    .or(z.literal("").transform(() => undefined)),
 
   EMAIL_DRIVER: z.enum(["console", "smtp"]).default("console"),
   SMTP_HOST: optionalString,

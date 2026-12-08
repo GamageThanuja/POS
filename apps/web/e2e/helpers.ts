@@ -42,3 +42,26 @@ export async function loginWithPin(page: Page, pin: string) {
   await page.getByRole("button", { name: "Log in" }).click();
   await expect(page).toHaveURL(/\/$/);
 }
+
+/** Whether apps/realtime answers (`pnpm dev` starts it; CI's E2E job runs the web app alone). */
+export const realtimeUp = () =>
+  fetch(`${process.env.REALTIME_INTERNAL_URL ?? "http://localhost:4000"}/health`)
+    .then((r) => r.ok)
+    .catch(() => false);
+
+/**
+ * Resolves once the page's Socket.IO connection is open (its CONNECT frame,
+ * "40…", came back). Call it before the page loads. A test that fast-forwards
+ * the clock waits for this first: jumping past the 20 s connect timeout while
+ * the WebSocket is still opening makes the client close it, and the browser
+ * logs an error.
+ */
+export function realtimeConnected(page: Page): Promise<void> {
+  return new Promise((resolve) => {
+    page.on("websocket", (ws) => {
+      ws.on("framereceived", (f) => {
+        if (String(f.payload).startsWith("40")) resolve();
+      });
+    });
+  });
+}

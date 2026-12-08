@@ -14,7 +14,7 @@ import { newId } from "@pos/core/id";
 import { discountPercent } from "@pos/core/order";
 import { Button } from "@pos/ui/components/button";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Ellipsis, ListOrdered, Lock, Minus, Plus, Search, Trash2 } from "lucide-react";
+import { Ellipsis, LayoutGrid, ListOrdered, Lock, Minus, Plus, Search, Trash2 } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { ApprovalCancelled, useApproval } from "@/components/approval";
 import { OnlinePill } from "@/components/online-pill";
@@ -23,6 +23,8 @@ import { api, ApiClientError } from "@/lib/api-client";
 import { hhmm, rs } from "@/lib/format";
 import { AddonDialog } from "./addon-dialog";
 import { DetailsDialog } from "./details-dialog";
+import { FloorPlan, MoveItemsDialog, type FloorMode } from "./floor-plan";
+import { useRealtime } from "@/lib/use-realtime";
 import {
   comboPriceFor,
   contextFromOrder,
@@ -72,27 +74,31 @@ type Modal =
   | { kind: "price"; lineId: string }
   | { kind: "price-list" }
   | { kind: "more" }
+  | { kind: "floor"; mode: FloorMode; lineIds?: string[] }
+  | { kind: "move-items" }
   | null;
 
 const NEW_ORDER: OrderContext = { type: "takeaway" };
+
+const ownTableIds = (o: OrderView) => [
+  ...(o.table ? [o.table.id] : []),
+  ...o.linkedTables.map((t) => t.id),
+];
 
 /**
  * W5 · Order screen, simplified (docs/plans/POS1.md): tap items, send to the
  * kitchen, pay. Waiters send; cashiers, managers and owners also take payment.
  */
-export function PosScreen() {
+export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
   const { session, lock } = useSession();
   const qc = useQueryClient();
   const { withApproval, dialog: approvalDialog } = useApproval();
+  useRealtime(realtimeUrl);
   const csrf = session.csrfToken;
   const canPay = !["waiter", "kitchen"].includes(session.user.role);
 
   const menuQ = useQuery({ queryKey: ["menu"], queryFn: () => api<PosMenu>("/api/pos/menu") });
-  const tablesQ = useQuery({
-    queryKey: ["tables"],
-    queryFn: () => api<{ areas: PosArea[] }>("/api/pos/tables"),
-    refetchInterval: 15_000,
-  });
+
   const ordersQ = useQuery({
     queryKey: ["orders"],
     queryFn: () => api<{ orders: OpenOrderSummary[] }>("/api/orders"),
@@ -114,6 +120,13 @@ export function PosScreen() {
   const [category, setCategory] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [modal, setModal] = useState<Modal>(null);
+  // The floor is only fetched (and kept live) while a screen shows it.
+  const tablesQ = useQuery({
+    queryKey: ["tables"],
+    queryFn: () => api<{ areas: PosArea[] }>("/api/pos/tables"),
+    enabled: modal?.kind === "floor" || modal?.kind === "details",
+    refetchInterval: 15_000,
+  });
   const [notice, setNotice] = useState<Notice>(null);
   const [busy, setBusy] = useState(false);
   const [flash, setFlash] = useState<string | null>(null);
@@ -466,6 +479,10 @@ export function PosScreen() {
       const saved = spec ? await withApproval(spec, run) : await run();
       qc.setQueryData(["order", saved.id], saved);
       setSelectedSent(null);
+      // Transfer onto a busy table continues on that table's order; a released or
+      // emptied order is gone (FR-TBL-07, -08, -10).
+      if (saved.status === "merged" || saved.status === "voided") startNew();
+      else if (saved.id !== order.id) setOrderId(saved.id);
       setNotice({ kind: "ok", text: okText });
       refresh();
     } catch (e) {
@@ -612,6 +629,57 @@ export function PosScreen() {
             disabled: !hasOrder || drafts.length > 0,
             onClick: () => setModal({ kind: "split" }),
           },
+      ...(order?.type === "dine_in" || (!order && ctx.type === "dine_in")
+        ? [
+            {
+              label: "Transfer table",
+              hint: order?.table ? `From ${order.table.name}` : "Send the order first",
+              disabled: !hasOrder || split,
+              onClick: () =>
+                order &&
+                setModal({
+                  kind: "floor",
+                  mode: {
+                    kind: "transfer",
+                    orderId: order.id,
+                    tableIds: ownTableIds(order),
+                    label: `Table ${order.table?.name ?? ""}`,
+                  },
+                }),
+            },
+            {
+              label: "Move items",
+              hint: "To another table",
+              disabled: !hasOrder || split || drafts.length > 0,
+              onClick: () => setModal({ kind: "move-items" }),
+            },
+            {
+              label: "Merge tables",
+              hint:
+                (order?.linkedTables.length ?? 0) > 0
+                  ? `With ${order!.linkedTables.map((t) => t.name).join(", ")}`
+                  : "One order for a big group",
+              disabled: !hasOrder || split,
+              onClick: () =>
+                order &&
+                setModal({
+                  kind: "floor",
+                  mode: {
+                    kind: "merge",
+                    orderId: order.id,
+                    tableIds: ownTableIds(order),
+                    label: `Table ${order.table?.name ?? ""}`,
+                  },
+                }),
+            },
+            {
+              label: "Release table",
+              hint: "Opened by mistake",
+              disabled: !hasOrder || order.lines.some((l) => l.status !== "voided"),
+              onClick: () => void adjust("release", {}, "The table is free again"),
+            },
+          ]
+        : []),
       {
         label: "Void order",
         hint: "Manager PIN",
@@ -634,7 +702,7 @@ export function PosScreen() {
   const rounds = [...new Set(sentLines.map((l) => l.roundNumber ?? 0))];
   const orderTitle = order
     ? order.table
-      ? `Table ${order.table.name}`
+      ? `Table ${[order.table, ...order.linkedTables].map((t) => t.name).join(" + ")}`
       : `${TYPE_LABEL[order.type]} · ${order.customerName ?? ""}`
     : ctx.type === "dine_in"
       ? ctx.tableName
@@ -650,6 +718,13 @@ export function PosScreen() {
         <>
           <Button size="touch" variant="secondary" onClick={startNew} disabled={busy}>
             <Plus aria-hidden="true" /> New order
+          </Button>
+          <Button
+            size="touch"
+            variant="secondary"
+            onClick={() => setModal({ kind: "floor", mode: { kind: "open" } })}
+          >
+            <LayoutGrid aria-hidden="true" /> Floor plan
           </Button>
           <Button size="touch" variant="secondary" onClick={() => setModal({ kind: "orders" })}>
             <ListOrdered aria-hidden="true" /> Open orders ({openCount})
@@ -1120,6 +1195,67 @@ export function PosScreen() {
             if (then === "pay")
               void send(next).then((saved) => saved && setModal({ kind: "pay", order: saved }));
           }}
+          onClose={() => setModal(null)}
+        />
+      )}
+      {modal?.kind === "floor" && (
+        <FloorPlan
+          areas={tablesQ.data?.areas ?? []}
+          mode={modal.mode}
+          userId={session.user.id}
+          onOpenOrder={openOrder}
+          onNewOrder={(t, guests) => {
+            if (drafts.length > 0 && order) {
+              setNotice({ kind: "error", text: "Send or remove the new items first." });
+              return;
+            }
+            setModal(null);
+            setOrderId(null);
+            setCtx({
+              type: "dine_in",
+              tableId: t.id,
+              tableName: t.name,
+              ...(guests ? { guests } : {}),
+            });
+            createId.current = newId();
+          }}
+          onPick={(t) => {
+            const m = modal.mode;
+            if (m.kind === "transfer")
+              void adjust("transfer", { tableId: t.id }, `Moved to table ${t.name}`);
+            else if (m.kind === "move")
+              void adjust(
+                "move-lines",
+                { tableId: t.id, lineIds: modal.lineIds ?? [] },
+                `Moved ${m.count} item${m.count === 1 ? "" : "s"} to table ${t.name}`,
+              );
+          }}
+          onMerge={(tables) =>
+            void adjust(
+              "merge-tables",
+              { tableIds: tables.map((t) => t.id) },
+              `Joined ${tables.map((t) => t.name).join(", ")}`,
+            )
+          }
+          onClose={() => setModal(null)}
+        />
+      )}
+      {modal?.kind === "move-items" && order && (
+        <MoveItemsDialog
+          lines={order.lines}
+          onNext={(lineIds) =>
+            setModal({
+              kind: "floor",
+              lineIds,
+              mode: {
+                kind: "move",
+                orderId: order.id,
+                tableIds: ownTableIds(order),
+                label: `Table ${order.table?.name ?? ""}`,
+                count: lineIds.length,
+              },
+            })
+          }
           onClose={() => setModal(null)}
         />
       )}

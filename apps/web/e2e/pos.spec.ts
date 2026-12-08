@@ -17,6 +17,27 @@ async function tapItem(page: Page, name: string) {
 
 test.beforeEach(async ({ context }) => ownAddress(context));
 
+/**
+ * The first free table on the floor dialog, in any area (runs share the dev
+ * database, so no one area is sure to have a free table). Leaves its area open.
+ */
+async function freeTable(page: Page): Promise<{ label: string; area: number }> {
+  const floor = page.getByRole("dialog");
+  const tabs = floor.getByRole("tab");
+  await expect(tabs.first()).toBeVisible();
+  const count = await tabs.count();
+  for (let area = 0; area < count; area++) {
+    await tabs.nth(area).click();
+    await expect(tabs.nth(area)).toHaveAttribute("aria-selected", "true");
+    const free = floor.getByRole("button", { name: /^Table [^,]+, Free$/ });
+    if ((await free.count()) > 0) {
+      const label = (await free.first().getAttribute("aria-label"))!.replace(", Free", "");
+      return { label, area };
+    }
+  }
+  throw new Error("No free table on the floor: pay or void the open dine-in orders.");
+}
+
 test("takeaway: tap items, name the customer, pay cash with change, see the receipt", async ({
   page,
 }) => {
@@ -207,5 +228,59 @@ test("split by items and pay each part on its own (FR-BIL-02)", async ({ page })
   await expect(page.getByRole("heading", { name: /^Paid · Bill/ })).toBeVisible();
   await page.getByRole("button", { name: "New order" }).click();
   await expect(page.getByTestId("total")).toHaveText("Rs. 0.00");
+  expect(problems).toEqual([]);
+});
+
+test("floor plan: seat a free table, send, then transfer the order to another table (FR-TBL-06, -07)", async ({
+  page,
+}) => {
+  const problems = watchConsole(page);
+  await loginWithPin(page, "2222");
+
+  await page.getByRole("button", { name: "Floor plan" }).click();
+  const floor = page.getByRole("dialog");
+  const { label: from } = await freeTable(page);
+  await floor.getByRole("button", { name: `${from}, Free` }).click();
+  await floor.getByRole("button", { name: "2", exact: true }).click();
+  await expect(page.getByTestId("order-title")).toHaveText(from);
+
+  await page.getByRole("button", { name: "Mains", exact: true }).click();
+  await tapItem(page, "Fish & Chips");
+  await page.getByRole("button", { name: "Send to kitchen (1)" }).click();
+  await expect(order(page).getByText("Round 1 · sent")).toBeVisible();
+
+  await page.getByRole("button", { name: "More" }).click();
+  await page.getByRole("button", { name: /^Transfer table/ }).click();
+  await expect(page.getByRole("heading", { name: `Transfer ${from} to…` })).toBeVisible();
+  const { label: to, area: toArea } = await freeTable(page);
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: `${to}, Free` })
+    .click();
+  await expect(page.getByTestId("order-title")).toHaveText(to);
+  await expect(page.getByText(`Moved to table ${to.replace("Table ", "")}`)).toBeVisible();
+
+  // The old table is free again, the new one shows the order's total.
+  await page.getByRole("button", { name: "Floor plan" }).click();
+  const tabs = page.getByRole("dialog").getByRole("tab");
+  // Every area until the old table shows free (it may sit in another area).
+  await expect(async () => {
+    for (let i = 0; i < (await tabs.count()); i++) {
+      await tabs.nth(i).click();
+      if ((await page.getByRole("button", { name: `${from}, Free` }).count()) > 0) return;
+    }
+    throw new Error(`${from} is not free yet`);
+  }).toPass();
+  await tabs.nth(toArea).click();
+  await expect(
+    page.getByRole("button", { name: new RegExp(`^${to}, Occupied, Rs\\. `) }),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  // Pay, which frees the table for the next run.
+  await page.getByRole("button", { name: "Pay", exact: true }).click();
+  await page.getByRole("button", { name: "Exact" }).click();
+  await page.getByRole("button", { name: "Complete payment" }).click();
+  await expect(page.getByRole("heading", { name: /^Paid · Bill/ })).toBeVisible();
   expect(problems).toEqual([]);
 });

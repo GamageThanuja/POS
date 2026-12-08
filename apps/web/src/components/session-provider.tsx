@@ -31,6 +31,9 @@ const ACTIVITY = ["pointerdown", "keydown", "touchstart", "wheel"] as const;
 /** While someone is using the screen, tell the server at most this often (review fix 4). */
 const HEARTBEAT_MS = 30_000;
 
+/** Fired on window when the device locks (lib/use-realtime.ts disconnects on it). */
+export const LOCK_EVENT = "pos:lock";
+
 /**
  * Holds the signed-in user and locks the device after the idle time
  * (FR-USR-02, default 2 minutes) so the next waiter can enter their PIN.
@@ -49,6 +52,8 @@ export function SessionProvider({
     async (reason: "manual" | "idle" = "manual") => {
       if (locking.current) return;
       locking.current = true;
+      // Live updates stop first, so nothing refetches with the ended session.
+      window.dispatchEvent(new Event(LOCK_EVENT));
       try {
         await api("/api/auth/logout", { body: { reason }, csrf: initial.csrfToken });
       } catch {

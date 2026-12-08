@@ -6,6 +6,7 @@ Tick `[x]` when an item is done and tested. Each milestone ends with its **Defin
 ## Next steps
 
 - 2026-12-08 · Owner request **POS1** done: PIN-only start-up (no pairing, no clock in) and a working POS (order → send → pay → receipt). Plan: `docs/plans/POS1.md`. Waiting for owner review.
+- 2026-12-08 · Owner request **POS2** (`docs/plans/POS2.md`) in progress: slices A (discounts, price lists, open items, combos), B (pre-bill, split bills) and C (floor plan, transfer/merge/move/release, live updates over Socket.IO) are done. Next: slice D, the kitchen display.
 - M3 (shifts and cash) is **parked** by owner decision ("no shifts for now"): services in `git stash` "M3 shifts/cash services WIP"; schema migrations 0008/0009 are kept. The owner picks what comes next (gaps are listed in the POS1 changelog).
 - Owner action: add the Chrome DevTools MCP server (see M0 below).
 
@@ -79,10 +80,10 @@ Tick `[x]` when an item is done and tested. Each milestone ends with its **Defin
 
 ## M4 — Floor plan and reservations (URS §4, §5; W3, W8 left, W4 right)
 
-- [ ] Areas as tabs, table shapes, status colours, phone list view (FR-TBL-01..05, -11)
-- [ ] Open (guests, waiter), transfer, merge, move items, release (FR-TBL-06..10), MOVED notes (FR-TBL-12)
+- [x] Areas as tabs, table shapes, status colours, phone list view (FR-TBL-01..05, -11) (POS2 slice C)
+- [x] Open (guests, waiter), transfer, merge, move items, release (FR-TBL-06..10), MOVED notes (FR-TBL-12) (POS2 slice C)
 - [ ] Staff reservations: create/edit/move/cancel, day timeline, floor markers, Seat, no-show, change table (FR-RES-04, -05, -07, -09, -11)
-- [ ] Live updates < 2 s
+- [x] Live updates < 2 s (POS2 slice C)
 
 ## M5 — Order screen (URS §6, §10; W5, W5b, W5c, W6)
 

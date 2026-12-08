@@ -90,6 +90,7 @@ services:
       APP_ENCRYPTION_KEY: ${APP_ENCRYPTION_KEY:?run pnpm setup:env}
       UPLOADS_DIR: /data/uploads
       REALTIME_INTERNAL_URL: http://realtime:4000
+      REALTIME_PUBLIC_URL: same-origin
       EMAIL_DRIVER: ${EMAIL_DRIVER:-console}
       SMS_DRIVER: ${SMS_DRIVER:-console}
     volumes:

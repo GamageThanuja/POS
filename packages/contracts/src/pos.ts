@@ -109,12 +109,50 @@ export interface PosTable {
   seats: number;
   status: "free" | "occupied" | "bill_printed";
   currentOrderId: string | null;
+  /** Grid geometry for the floor plan (FR-TBL-01, -02). */
+  shape: "square" | "round" | "oval" | "long";
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** The running order on the table (FR-TBL-05). */
+  order: {
+    number: number;
+    totalMinor: string;
+    guests: number | null;
+    waiterId: string | null;
+    waiterName: string | null;
+    openedAt: string;
+  } | null;
+  /** Joined to another table's order (FR-TBL-09): that table's name. */
+  linkedTo: string | null;
 }
 export interface PosArea {
   id: string;
   name: string;
+  gridW: number;
+  gridH: number;
   tables: PosTable[];
 }
+
+/** FR-TBL-07: move the whole order to another table; an occupied table's order absorbs it. */
+export const transferSchema = z.object({
+  version: z.number().int().positive(),
+  tableId: uuid,
+});
+/** FR-TBL-08: move lines to another table (its order, or a new one). */
+export const moveLinesSchema = z.object({
+  version: z.number().int().positive(),
+  lineIds: z.array(uuid).min(1).max(100),
+  tableId: uuid,
+});
+/** FR-TBL-09: join other tables to this order. */
+export const mergeTablesSchema = z.object({
+  version: z.number().int().positive(),
+  tableIds: z.array(uuid).min(1).max(10),
+});
+/** FR-TBL-10: free a table opened by mistake (nothing left on it). */
+export const releaseSchema = z.object({ version: z.number().int().positive() });
 
 // ── Orders ─────────────────────────────────────────────────────────────────
 
@@ -327,7 +365,7 @@ export interface OrderView {
   id: string;
   number: number;
   type: OrderType;
-  status: "open" | "bill_printed" | "paid" | "voided";
+  status: "open" | "bill_printed" | "paid" | "voided" | "merged";
   version: number;
   table: { id: string; name: string } | null;
   guests: number | null;
@@ -340,6 +378,8 @@ export interface OrderView {
   totals: TotalsView;
   billDiscount: { kind: "percent" | "amount"; value: string; reason: string } | null;
   priceList: { id: string; name: string } | null;
+  /** Tables joined to this order (FR-TBL-09). */
+  linkedTables: { id: string; name: string }[];
   /** FR-BIL-01: a pre-bill was printed for the current state of the order. */
   preBillPrinted: boolean;
   /** FR-BIL-02, -03: the parts of a split bill, each paid on its own. */

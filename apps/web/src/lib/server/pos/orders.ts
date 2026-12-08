@@ -346,12 +346,12 @@ async function sendRound(
   return round!.number;
 }
 
-async function createTickets(
+export async function createTickets(
   tx: Transaction,
   s: SessionCtx,
   order: { id: string; label: string },
   roundId: string | null,
-  kind: "new" | "addon" | "cancel",
+  kind: "new" | "addon" | "cancel" | "moved",
   lines: readonly { id: string; stationId: string | null; quantity: string }[],
 ) {
   const byStation = new Map<string, typeof lines>();
@@ -547,7 +547,7 @@ export async function bumpVersion(tx: Transaction, s: SessionCtx, orderId: strin
   if (o?.was === "bill_printed" && o.table_id)
     await tx.execute(sql`
       update dining_tables set status = 'occupied', version = version + 1, updated_by = ${s.user.id}
-      where id = ${o.table_id} and current_order_id = ${orderId} and status = 'bill_printed'`);
+      where current_order_id = ${orderId} and status = 'bill_printed'`);
 }
 
 /** Adds and sends another round (FR-ORD-03). Line ids make a retried send a no-op. */
@@ -701,11 +701,14 @@ export async function freeTable(
   s: SessionCtx,
   o: { id: string; table_id: string | null },
 ) {
-  if (!o.table_id) return;
+  // Every table the order sits at, joined ones too (FR-TBL-09).
   await tx.execute(sql`
     update dining_tables set status = 'free', current_order_id = null,
            version = version + 1, updated_by = ${s.user.id}
-    where id = ${o.table_id} and current_order_id = ${o.id}`);
+    where current_order_id = ${o.id}`);
+  await tx.execute(sql`
+    update table_links set unlinked_at = now(), updated_by = ${s.user.id}
+    where order_id = ${o.id} and unlinked_at is null`);
 }
 
 // ── Reading ────────────────────────────────────────────────────────────────
@@ -925,6 +928,13 @@ export async function loadOrder(
       o.price_list_id && o.price_list_name
         ? { id: o.price_list_id, name: o.price_list_name }
         : null,
+    linkedTables: await tx
+      .execute<{ id: string; name: string }>(
+        sql`
+      select t.id, t.name from table_links l join dining_tables t on t.id = l.table_id
+      where l.order_id = ${o.id} and l.unlinked_at is null order by t.name`,
+      )
+      .then((r) => [...r]),
     preBillPrinted: o.status === "bill_printed",
     splits: await splitView(tx, o.id),
   };
@@ -950,25 +960,10 @@ export async function listOpenOrders(
     from orders o left join dining_tables t on t.id = o.table_id
     where o.outlet_id = ${outletId} and o.status in ('open', 'bill_printed')
     order by o.opened_at`);
-  const ids = rows.map((r) => r.id);
-  const config = await loadTotalsConfig(tx, outletId);
-  const lines = await linesOf(tx, ids);
-  const discounts =
-    ids.length === 0
-      ? []
-      : await tx.execute<BillDiscountRow & { order_id: string }>(sql`
-          select order_id, kind, value, reason_code from discounts
-          where order_id = any(${sql.param(ids)}::uuid[]) and order_line_id is null
-            and removed_at is null`);
+  const totalsById = await totalsOf(tx, outletId, rows);
   const out: OpenOrderSummary[] = [];
   for (const r of rows) {
-    const totals = await orderTotals(
-      tx,
-      outletId,
-      r,
-      lines.filter((l) => l.order_id === r.id),
-      { config, bill: discounts.find((d) => d.order_id === r.id) ?? null },
-    );
+    const totals = totalsById.get(r.id)!;
     out.push({
       id: r.id,
       number: r.number,
@@ -978,6 +973,36 @@ export async function listOpenOrders(
       openedAt: new Date(r.opened_at).toISOString(),
       version: r.version,
     });
+  }
+  return out;
+}
+
+/** Totals of many orders with a fixed number of queries (open orders list, floor plan). */
+export async function totalsOf(
+  tx: Transaction,
+  outletId: string,
+  orders: readonly { id: string; type: OrderType; delivery_charge_minor: string }[],
+): Promise<Map<string, TotalsResult>> {
+  const ids = orders.map((o) => o.id);
+  const out = new Map<string, TotalsResult>();
+  if (ids.length === 0) return out;
+  const config = await loadTotalsConfig(tx, outletId);
+  const lines = await linesOf(tx, ids);
+  const discounts = await tx.execute<BillDiscountRow & { order_id: string }>(sql`
+    select order_id, kind, value, reason_code from discounts
+    where order_id = any(${sql.param(ids)}::uuid[]) and order_line_id is null
+      and removed_at is null`);
+  for (const o of orders) {
+    out.set(
+      o.id,
+      await orderTotals(
+        tx,
+        outletId,
+        o,
+        lines.filter((l) => l.order_id === o.id),
+        { config, bill: discounts.find((d) => d.order_id === o.id) ?? null },
+      ),
+    );
   }
   return out;
 }

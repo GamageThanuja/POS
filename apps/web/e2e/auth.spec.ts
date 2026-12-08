@@ -1,5 +1,12 @@
 import { expect, test } from "@playwright/test";
-import { loginWithPin, typePin, watchConsole, ownAddress } from "./helpers";
+import {
+  loginWithPin,
+  ownAddress,
+  realtimeConnected,
+  realtimeUp,
+  typePin,
+  watchConsole,
+} from "./helpers";
 
 /**
  * PIN login end to end (docs/plans/POS1.md; FR-USR-01, -02, NFR-06): the PIN
@@ -70,8 +77,10 @@ test("NFR-06: five wrong PINs lock the PIN pad on this device", async ({ page })
 test("FR-USR-02: the device locks after 2 minutes without a tap", async ({ page }) => {
   const problems = watchConsole(page);
   await page.clock.install();
+  const live = realtimeConnected(page);
   await loginWithPin(page, "4545");
   await expect(page.getByText("Tharindu Rathnayake")).toBeVisible();
+  if (await realtimeUp()) await live;
 
   // Activity resets the timer and, at most every 30 s, tells the server (M2 review fix 4).
   await page.clock.fastForward("01:30");

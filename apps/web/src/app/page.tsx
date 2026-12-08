@@ -1,3 +1,4 @@
+import { serverEnv } from "@pos/config/env";
 import { redirect } from "next/navigation";
 import { SessionProvider } from "@/components/session-provider";
 import { pageSession } from "@/lib/server/auth/page";
@@ -13,7 +14,7 @@ export default async function Home() {
   if (!session) redirect("/login");
   return (
     <SessionProvider initial={toSessionInfo(session)}>
-      <PosScreen />
+      <PosScreen realtimeUrl={serverEnv().REALTIME_PUBLIC_URL ?? null} />
     </SessionProvider>
   );
 }

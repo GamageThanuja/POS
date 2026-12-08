@@ -47,7 +47,8 @@ export const businessDays = pgTable(
   ],
 );
 
-export const ORDER_STATUSES = ["open", "bill_printed", "paid", "voided"] as const;
+/** "merged": its lines moved onto another order (transfer / merge tables, FR-TBL-07, -09). */
+export const ORDER_STATUSES = ["open", "bill_printed", "paid", "voided", "merged"] as const;
 export const FULFILMENT_STATUSES = [
   "new",
   "preparing",
@@ -91,6 +92,7 @@ export const orders = pgTable(
     openedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
     closedAt: timestamp({ withTimezone: true }),
     voidReason: text(),
+    mergedIntoOrderId: uuid().references((): AnyPgColumn => orders.id),
     voidedBy: uuid().references(() => users.id),
     /** Client UUID for offline-created orders (idempotent sync, FR-OFF-02). */
     clientId: uuid(),

@@ -232,7 +232,7 @@ export async function printPreBill(
   if (o.table_id)
     await tx.execute(sql`
       update dining_tables set status = 'bill_printed', version = version + 1, updated_by = ${s.user.id}
-      where id = ${o.table_id} and current_order_id = ${o.id}`);
+      where current_order_id = ${o.id}`);
   await writeAudit(tx, auditActor(s), {
     action: reprint ? "bill.prebill_reprinted" : "bill.prebill_printed",
     entityType: "bill",
