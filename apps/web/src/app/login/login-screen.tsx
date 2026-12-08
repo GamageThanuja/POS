@@ -110,14 +110,16 @@ export function LoginScreen({
 
   return (
     <main className="grid min-h-dvh grid-cols-1 md:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
-      <section className="flex flex-col justify-between gap-8 bg-zinc-800 p-8 text-white md:p-12">
+      <section className="border-brand bg-ink flex flex-col justify-between gap-8 border-r-4 p-8 text-white md:p-12">
         <div className="flex flex-col gap-10">
-          <h1 className="text-4xl font-bold tracking-wide uppercase">{outletName}</h1>
+          <h1 className="text-4xl font-bold tracking-wide uppercase">
+            <span className="text-brand">●</span> {outletName}
+          </h1>
           <WallClock />
         </div>
         <div className="flex flex-col items-start gap-3">
           <OnlinePill />
-          <p className="text-sm text-zinc-300">{footer}</p>
+          <p className="text-ink-foreground/70 text-sm">{footer}</p>
         </div>
       </section>
 

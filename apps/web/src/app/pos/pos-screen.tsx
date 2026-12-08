@@ -491,7 +491,7 @@ export function PosScreen() {
                   return (
                     <div
                       key={d.id}
-                      className={`my-1 rounded-lg border-2 p-2 ${on ? "border-blue-700 bg-blue-50 dark:bg-blue-950" : "border-transparent"}`}
+                      className={`my-1 rounded-lg border-2 p-2 ${on ? "border-brand bg-brand-soft" : "border-transparent"}`}
                     >
                       <button
                         type="button"
@@ -634,7 +634,7 @@ export function PosScreen() {
                   setSearch("");
                 }}
                 className={`min-h-14 shrink-0 rounded-lg border-2 px-3 text-left text-base font-bold ${
-                  on ? "bg-zinc-800 text-white" : "bg-background"
+                  on ? "bg-ink text-ink-foreground" : "bg-background"
                 }`}
               >
                 {c.name}
@@ -667,10 +667,8 @@ export function PosScreen() {
                   disabled={off}
                   onClick={() => tapItem(i)}
                   className={`flex min-h-24 flex-col justify-between rounded-lg border-2 p-3 text-left transition-colors ${
-                    flash === i.id
-                      ? "border-green-600 bg-green-50 dark:bg-green-950"
-                      : "bg-background"
-                  } ${off ? "opacity-50" : "hover:border-zinc-400"}`}
+                    flash === i.id ? "border-brand bg-brand-soft" : "bg-background"
+                  } ${off ? "opacity-50" : "hover:border-brand"}`}
                 >
                   <span className="text-base leading-tight font-bold">{i.name}</span>
                   <span
@@ -711,8 +709,7 @@ export function PosScreen() {
               {canPay && (
                 <Button
                   size="touch"
-                  variant="outline"
-                  className="h-16 border-2 text-xl"
+                  className="bg-ink text-ink-foreground hover:bg-ink/85 h-16 text-xl"
                   disabled={busy || (drafts.length === 0 && (!order || totals.totalMinor === 0n))}
                   onClick={() => void onPay()}
                 >
@@ -814,7 +811,7 @@ function Shell({
   const { session } = useSession();
   return (
     <div className="flex h-dvh flex-col">
-      <header className="flex min-h-16 flex-wrap items-center justify-between gap-3 bg-zinc-800 px-4 py-2 text-white">
+      <header className="border-brand bg-ink flex min-h-16 flex-wrap items-center justify-between gap-3 border-b-4 px-4 py-2 text-white">
         <div className="flex flex-wrap items-center gap-3">
           <span className="text-lg font-bold">{session.device.name}</span>
           {left}

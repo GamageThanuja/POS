@@ -7,7 +7,7 @@ import { useState } from "react";
 import { missingDetails, TYPE_LABEL, type OrderContext } from "./model";
 
 const field =
-  "h-12 w-full rounded-md border-2 bg-background px-3 text-base outline-none focus-visible:border-blue-700";
+  "h-12 w-full rounded-md border-2 bg-background px-3 text-base outline-none focus-visible:border-brand";
 
 /**
  * Order type and who it is for: a table and guests (dine-in), a name
@@ -79,7 +79,7 @@ export function DetailsDialog({
                   aria-selected={a.id === area}
                   onClick={() => setArea(a.id)}
                   className={`h-11 rounded-full border-2 px-4 font-semibold ${
-                    a.id === area ? "bg-zinc-800 text-white" : "bg-background"
+                    a.id === area ? "bg-ink text-ink-foreground" : "bg-background"
                   }`}
                 >
                   {a.name}
@@ -103,7 +103,7 @@ export function DetailsDialog({
                     }
                     className={`flex h-16 flex-col items-center justify-center rounded-lg border-2 text-lg font-bold ${
                       picked
-                        ? "border-blue-700 bg-blue-50 dark:bg-blue-950"
+                        ? "border-brand bg-brand-soft"
                         : busy
                           ? "border-amber-600 bg-amber-50 text-amber-900 dark:bg-amber-950 dark:text-amber-100"
                           : "bg-background"

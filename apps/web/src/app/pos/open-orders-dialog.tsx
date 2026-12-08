@@ -28,7 +28,7 @@ export function OpenOrdersDialog({
               <button
                 type="button"
                 onClick={() => onPick(o.id)}
-                className="bg-background flex min-h-16 w-full items-center justify-between gap-3 rounded-lg border-2 px-4 text-left hover:bg-zinc-50 dark:hover:bg-zinc-900"
+                className="bg-background hover:bg-accent dark: flex min-h-16 w-full items-center justify-between gap-3 rounded-lg border-2 px-4 text-left"
               >
                 <span>
                   <span className="block text-lg font-bold">{o.label}</span>

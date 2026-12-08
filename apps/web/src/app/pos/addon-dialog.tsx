@@ -67,7 +67,7 @@ export function AddonDialog({
                       aria-pressed={on}
                       onClick={() => toggle(g, o.id)}
                       className={`min-h-14 rounded-lg border-2 px-3 py-2 text-left text-base font-semibold ${
-                        on ? "border-blue-700 bg-blue-50 dark:bg-blue-950" : "bg-background"
+                        on ? "border-brand bg-brand-soft" : "bg-background"
                       }`}
                     >
                       {o.name}

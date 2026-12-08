@@ -20,7 +20,7 @@ interface Tender {
 }
 
 const field =
-  "h-12 w-full rounded-md border-2 bg-background px-3 text-base outline-none focus-visible:border-blue-700";
+  "h-12 w-full rounded-md border-2 bg-background px-3 text-base outline-none focus-visible:border-brand";
 
 /**
  * W11 · Payment (FR-BIL-05..-08). Several methods on one bill; cash shows the
@@ -133,7 +133,7 @@ export function PaymentDialog({
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
       <DialogContent className="max-w-5xl p-0" aria-describedby="pay-help">
-        <div className="flex items-center justify-between gap-3 rounded-t-xl bg-zinc-800 px-6 py-4 text-white">
+        <div className="border-brand bg-ink flex items-center justify-between gap-3 rounded-t-xl border-b-4 px-6 py-4 text-white">
           <DialogTitle className="text-xl font-bold">
             Payment · {order.table ? `Table ${order.table.name}` : (order.customerName ?? "")} ·
             Order {order.number}
@@ -208,7 +208,7 @@ export function PaymentDialog({
                         <button
                           type="button"
                           aria-label={`Remove ${t.method.name} payment`}
-                          className="inline-flex size-11 items-center justify-center rounded-md hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                          className="hover:bg-accent inline-flex size-11 items-center justify-center rounded-md"
                           onClick={() => setTenders((ts) => ts.filter((x) => x.key !== t.key))}
                         >
                           <X />
@@ -359,7 +359,7 @@ function Key({
       type="button"
       aria-label={label}
       onClick={onClick}
-      className="bg-background h-14 rounded-lg border-2 text-xl font-semibold active:bg-zinc-100 dark:active:bg-zinc-800"
+      className="bg-background active:bg-brand-soft h-14 rounded-lg border-2 text-xl font-semibold"
     >
       {children}
     </button>
