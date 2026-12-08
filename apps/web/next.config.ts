@@ -20,6 +20,8 @@ const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
   output: "standalone",
+  // The dev badge sits over the cart's bottom-left button (Dine-in).
+  devIndicators: false,
   outputFileTracingRoot: root,
   transpilePackages: ["@pos/core", "@pos/ui", "@pos/config", "@pos/db", "@pos/contracts"],
   serverExternalPackages: ["pino", "postgres", "@node-rs/argon2"],

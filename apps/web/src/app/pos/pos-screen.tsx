@@ -767,28 +767,6 @@ export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
                   : `New order · ${TYPE_LABEL[ctx.type]}`}
               </p>
             </div>
-            {!order && (
-              <div
-                role="radiogroup"
-                aria-label="Order type"
-                className="bg-muted flex rounded-lg border p-1"
-              >
-                {(["takeaway", "dine_in", "delivery"] as OrderType[]).map((t) => (
-                  <button
-                    key={t}
-                    type="button"
-                    role="radio"
-                    aria-checked={ctx.type === t}
-                    onClick={() => chooseType(t)}
-                    className={`min-h-11 rounded-md px-3 text-sm font-bold ${
-                      ctx.type === t ? "bg-ink text-ink-foreground shadow-sm" : ""
-                    }`}
-                  >
-                    {TYPE_LABEL[t]}
-                  </button>
-                ))}
-              </div>
-            )}
             {order?.type === "delivery" && (
               <p className="text-muted-foreground w-full text-sm">
                 {order.customerName}
@@ -1087,14 +1065,42 @@ export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
                 Rs. {rs(totals.totalMinor)}
               </span>
             </div>
-            <Button
-              variant="outline"
-              size="touch"
-              className="mt-2 w-full border-2"
-              onClick={() => setModal({ kind: "more" })}
-            >
-              More
-            </Button>
+            {/* Owner request 2026-12-09: the order type sits beside More. A sent
+                order keeps its type, so the switch then only shows it. */}
+            <div className="mt-2 grid grid-cols-4 gap-2">
+              <div
+                role="radiogroup"
+                aria-label="Order type"
+                className="col-span-3 grid grid-cols-3 gap-2"
+              >
+                {(["dine_in", "takeaway", "delivery"] as OrderType[]).map((t) => {
+                  const on = type === t;
+                  return (
+                    <button
+                      key={t}
+                      type="button"
+                      role="radio"
+                      aria-checked={on}
+                      disabled={order !== null && !on}
+                      onClick={() => !order && chooseType(t)}
+                      className={`min-h-12 rounded-md border-2 px-1 text-sm font-bold disabled:opacity-40 ${
+                        on ? "border-ink bg-ink text-ink-foreground" : "bg-card hover:border-brand"
+                      }`}
+                    >
+                      {TYPE_LABEL[t]}
+                    </button>
+                  );
+                })}
+              </div>
+              <Button
+                variant="outline"
+                size="touch"
+                className="min-h-12 border-2"
+                onClick={() => setModal({ kind: "more" })}
+              >
+                More
+              </Button>
+            </div>
           </div>
         </section>
 
