@@ -6,7 +6,8 @@ import { useState } from "react";
 
 /**
  * Void a sent line or the whole order (FR-VOID-01, -02): a reason from the
- * list and "was it already made?". A manager approves next if the role needs it (W6).
+ * list and "was it already made?". A manager PIN approves it next (W6), even a
+ * manager's own (owner decision 2026-12-09).
  */
 export function VoidDialog({
   title,

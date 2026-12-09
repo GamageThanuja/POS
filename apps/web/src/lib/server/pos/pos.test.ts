@@ -398,17 +398,32 @@ describe.skipIf(!enabled)("POS1 orders and payment (integration)", () => {
     expect(cancel!.n).toBe(1);
   });
 
-  it("voids a whole order (manager: no approval needed) and frees its table", async () => {
+  it("voids a whole order (a manager confirms with their own PIN, owner 2026-12-09) and frees its table", async () => {
     const manager = new TestClient();
     await manager.enrol();
     await manager.login(MANAGER);
     const table = await freeTable(manager);
     const a = await create(manager, { type: "dine_in", tableId: table.id, lines: [line("SP01")] });
-    const r = await manager.call(voidRoute, "", {
-      params: { id: a.json.id },
-      body: { version: a.json.version, reason: "Wrong table", made: true },
-    });
+    const body = { version: a.json.version, reason: "Wrong table", made: true };
+    const asked = await manager.call(voidRoute, "", { params: { id: a.json.id }, body });
+    expect(asked.json.error).toMatchObject({ code: "approval_required" });
+    const r = await manager.callApproved(
+      voidRoute,
+      "",
+      { params: { id: a.json.id }, body },
+      {
+        permission: "order.void_order",
+        subjectType: "order",
+        subjectId: a.json.id,
+        payload: { orderId: a.json.id, reason: "Wrong table", made: true },
+      },
+      MANAGER,
+    );
     expect(r.status, JSON.stringify(r.json)).toBe(200);
+    const [approved] = await q<{ approved_by: string | null; user_id: string }>(sql`
+      select approver_id as approved_by, user_id from audit_log
+      where entity_id = ${a.json.id} and action = 'order.voided'`);
+    expect(approved!.approved_by).toBe(approved!.user_id);
     const [o] = await q<{ status: string }>(sql`select status from orders where id = ${a.json.id}`);
     expect(o!.status).toBe("voided");
     const [t] = await q<{ status: string }>(
@@ -437,16 +452,23 @@ describe.skipIf(!enabled)("POS1 orders and payment (integration)", () => {
       lines: [line("SP01"), line("DS01")],
     });
     const [first, second] = a.json.lines.map((l: { id: string }) => l.id) as [string, string];
-    const one = await manager.call(voidLineRoute, "", {
-      params: { id: a.json.id },
-      body: { version: a.json.version, lineId: first, reason: "Wrong item", made: false },
-    });
+    const voidLine = (version: number, lineId: string, made: boolean) =>
+      manager.callApproved(
+        voidLineRoute,
+        "",
+        { params: { id: a.json.id }, body: { version, lineId, reason: "Wrong item", made } },
+        {
+          permission: "order.void_line",
+          subjectType: "order_line",
+          subjectId: lineId,
+          payload: { orderId: a.json.id, lineId, reason: "Wrong item", made },
+        },
+        MANAGER,
+      );
+    const one = await voidLine(a.json.version, first, false);
     expect(one.status, JSON.stringify(one.json)).toBe(200);
     expect(one.json.status).toBe("open");
-    const last = await manager.call(voidLineRoute, "", {
-      params: { id: a.json.id },
-      body: { version: one.json.version, lineId: second, reason: "Wrong item", made: true },
-    });
+    const last = await voidLine(one.json.version, second, true);
     expect(last.status, JSON.stringify(last.json)).toBe(200);
     expect(last.json.status).toBe("voided");
     const [o] = await q<{ status: string; void_reason: string }>(

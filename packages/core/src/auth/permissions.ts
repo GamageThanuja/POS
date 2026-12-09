@@ -152,3 +152,40 @@ export function canApprove(
 ): boolean {
   return checkPermission(matrix, approverRole, permission, ctx) === "allow";
 }
+
+/**
+ * Owner decision 2026-12-09: every void and every return (refund) asks for a
+ * manager PIN, even when a manager or the owner is logged in; they may type
+ * their own PIN to confirm (FR-USR-06, URS §11).
+ */
+export const ALWAYS_PIN: readonly Permission[] = [
+  "order.void_line",
+  "order.void_order",
+  "bill.refund",
+];
+
+/** The decision for a request: checkPermission, with ALWAYS_PIN actions always asking for a PIN. */
+export function requiredApproval(
+  matrix: Matrix,
+  role: Role,
+  permission: Permission,
+  ctx: CheckContext = {},
+): Decision {
+  const decision = checkPermission(matrix, role, permission, ctx);
+  return decision === "allow" && ALWAYS_PIN.includes(permission) ? "approval" : decision;
+}
+
+/**
+ * May `approver` give the PIN for `requester`'s action? They must be allowed
+ * to do it outright; only for ALWAYS_PIN actions may they be the requester.
+ */
+export function canGivePin(
+  matrix: Matrix,
+  approver: { id: string; role: Role },
+  requester: { id: string; role: Role },
+  permission: Permission,
+  ctx: CheckContext = {},
+): boolean {
+  if (!canApprove(matrix, approver.role, permission, ctx)) return false;
+  return approver.id !== requester.id || ALWAYS_PIN.includes(permission);
+}

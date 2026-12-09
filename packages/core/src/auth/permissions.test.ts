@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
+  ALWAYS_PIN,
   DEFAULT_MATRIX as M,
   PERMISSIONS,
   ROLES,
   canApprove,
+  canGivePin,
   checkPermission,
+  requiredApproval,
 } from "./permissions";
 
 describe("W18 matrix", () => {
@@ -81,5 +84,34 @@ describe("canApprove", () => {
     expect(canApprove(M, "cashier", "order.discount", { percent: "10" })).toBe(true);
     expect(canApprove(M, "cashier", "order.discount", { percent: "15" })).toBe(false);
     expect(canApprove(M, "owner", "report.z")).toBe(true);
+  });
+});
+
+describe("PIN for every void and return (owner decision 2026-12-09)", () => {
+  const manager = { id: "m1", role: "manager" as const };
+  const owner = { id: "o1", role: "owner" as const };
+  const cashier = { id: "c1", role: "cashier" as const };
+
+  it("voids and returns need a PIN even for a manager or the owner", () => {
+    for (const p of ALWAYS_PIN) {
+      expect(requiredApproval(M, "manager", p)).toBe("approval");
+      expect(requiredApproval(M, "owner", p)).toBe("approval");
+      expect(requiredApproval(M, "cashier", p)).toBe("approval");
+    }
+    expect(requiredApproval(M, "waiter", "bill.refund")).toBe("deny");
+    expect(requiredApproval(M, "manager", "order.discount", { percent: "50" })).toBe("allow");
+    expect(requiredApproval(M, "cashier", "order.discount", { percent: "50" })).toBe("approval");
+  });
+
+  it("a manager or the owner may confirm their own void or return; a cashier may not", () => {
+    expect(canGivePin(M, manager, manager, "order.void_order")).toBe(true);
+    expect(canGivePin(M, owner, owner, "bill.refund")).toBe(true);
+    expect(canGivePin(M, manager, cashier, "bill.refund")).toBe(true);
+    expect(canGivePin(M, cashier, cashier, "bill.refund")).toBe(false);
+  });
+
+  it("other approvals still need someone else", () => {
+    expect(canGivePin(M, manager, manager, "order.discount", { percent: "50" })).toBe(false);
+    expect(canGivePin(M, manager, cashier, "order.discount", { percent: "50" })).toBe(true);
   });
 });

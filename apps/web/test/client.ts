@@ -123,6 +123,33 @@ export class TestClient {
   withApproval(token: string) {
     return { [APPROVAL_HEADER]: token };
   }
+
+  /**
+   * Calls an approval-gated route the way W6 does: when the server answers
+   * approval_required, gets a grant with `pin` for exactly `binding` and calls again.
+   */
+  async callApproved(
+    handler: Handler,
+    path: string,
+    opts: CallOptions,
+    binding: {
+      permission: string;
+      subjectType: string;
+      subjectId: string | null;
+      payload: unknown;
+    },
+    pin: string,
+  ) {
+    const first = await this.call(handler, path, opts);
+    if (first.json.error?.code !== "approval_required") return first;
+    const grant = await this.approve({ ...binding, context: {}, reasonCode: "Other", pin });
+    if (grant.status !== 201)
+      throw new Error(`approve: ${grant.status} ${JSON.stringify(grant.json)}`);
+    return this.call(handler, path, {
+      ...opts,
+      headers: { ...opts.headers, ...this.withApproval(grant.json.approvalToken) },
+    });
+  }
 }
 
 export function freshLimits() {

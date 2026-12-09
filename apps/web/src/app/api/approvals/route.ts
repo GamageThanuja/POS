@@ -1,5 +1,5 @@
 import { approvalGrantSchema, approvalRequestSchema } from "@pos/contracts/auth";
-import { canApprove, checkPermission } from "@pos/core/auth";
+import { canGivePin, requiredApproval } from "@pos/core/auth";
 import { randomToken, sha256 } from "@pos/security/tokens";
 import { sql } from "drizzle-orm";
 import { writeAudit } from "@/lib/server/audit";
@@ -35,7 +35,7 @@ export const POST = route("approvals.create", async (req) => {
   if (!rateLimit(`pin:${clientIp(req)}`, 60, 60_000))
     throw new HttpError(429, "rate_limited", "Too many attempts. Wait a minute.");
   const matrix = await inTenant(s.tenantId, (tx) => loadMatrix(tx));
-  const needed = checkPermission(matrix, s.user.role, permission, ctx);
+  const needed = requiredApproval(matrix, s.user.role, permission, ctx);
   if (needed === "allow") throw new HttpError(409, "conflict", "No approval is needed for this.");
   if (needed === "deny")
     throw new HttpError(403, "forbidden", "Your role can't do this, even with approval.");
@@ -49,7 +49,9 @@ export const POST = route("approvals.create", async (req) => {
       actingUserId: s.user.id,
       // A PIN that can't approve this is answered like a wrong one: no "whose PIN" oracle,
       // and it counts towards the lockout (review fix 1).
-      accept: (u) => u.id !== s.user.id && canApprove(matrix, u.role, permission, ctx),
+      // Voids and returns: a manager or the owner may confirm with their own PIN
+      // (owner decision 2026-12-09); anything else needs someone else's.
+      accept: (u) => canGivePin(matrix, u, s.user, permission, ctx),
       refusal: {
         status: 401,
         code: "wrong_pin",

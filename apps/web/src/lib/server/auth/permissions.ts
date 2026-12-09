@@ -2,8 +2,8 @@ import "server-only";
 import { APPROVAL_HEADER } from "@pos/contracts/auth";
 import type { ApprovalContext } from "@pos/contracts/auth";
 import {
-  checkPermission,
   PERMISSIONS,
+  requiredApproval,
   ROLES,
   type CheckContext,
   type Matrix,
@@ -72,7 +72,8 @@ export async function authorize(
   binding: ApprovalBinding & { permission: Permission },
 ): Promise<Authorized> {
   const matrix = await loadMatrix(tx);
-  const decision = checkPermission(
+  // Voids and returns always ask for a PIN (owner decision 2026-12-09).
+  const decision = requiredApproval(
     matrix,
     session.user.role,
     binding.permission,

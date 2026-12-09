@@ -293,15 +293,26 @@ describe.skipIf(!enabled)("POS2 discounts, prices, open items and combos (integr
     expect(missing.status).toBe(400);
     expect(missing.json.error.message).toContain("Main");
 
-    const partVoid = await manager.call(voidLineRoute, "", {
-      params: { id: o.id },
-      body: { version: o.version, lineId: parts[0]!.id, reason: "Other", made: false },
-    });
+    // Every void asks for a PIN, a manager's own included (owner 2026-12-09).
+    const voidLine = (lineId: string) =>
+      manager.callApproved(
+        voidLineRoute,
+        "",
+        {
+          params: { id: o.id },
+          body: { version: o.version, lineId, reason: "Other", made: false },
+        },
+        {
+          permission: "order.void_line",
+          subjectType: "order_line",
+          subjectId: lineId,
+          payload: { orderId: o.id, lineId, reason: "Other", made: false },
+        },
+        MANAGER,
+      );
+    const partVoid = await voidLine(parts[0]!.id);
     expect(partVoid.status).toBe(400);
-    const v = await manager.call(voidLineRoute, "", {
-      params: { id: o.id },
-      body: { version: o.version, lineId: c.id, reason: "Other", made: false },
-    });
+    const v = await voidLine(c.id);
     expect(v.status, JSON.stringify(v.json)).toBe(200);
     expect((v.json as OrderView).lines.every((l) => l.status === "voided")).toBe(true);
   });
