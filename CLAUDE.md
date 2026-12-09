@@ -24,7 +24,7 @@ Out of Phase 1 (design the data model and APIs so Phase 2 plugs in without rewri
   - `apps/web` – Next.js 15 App Router: the POS, the KDS and the API route handlers. Tailwind CSS, shadcn/ui, TanStack Query, React Hook Form + Zod. `output: "standalone"`. PWA with Serwist.
   - `apps/realtime` – Node Socket.IO service. Listens to PostgreSQL `LISTEN/NOTIFY` and pushes table, order, KDS, approval and print-job events to rooms per outlet, station and device. Print agents connect here too.
   - `apps/worker` – pg-boss worker: notification outbox, scheduled jobs (unaccepted-order and no-show timers), journal posting retries.
-  - `apps/print-agent` – local ESC/POS print agent (v3: server link over WebSocket + local HTTP API on `127.0.0.1:7777`).
+  - `apps/print-agent` – local ESC/POS print agent with a local HTTP API on `127.0.0.1:7777`. It is still v2.1; v3 (server link over WebSocket) is the M7 target.
   - `packages/db` – Drizzle ORM schema, SQL migrations, seed, menu import, `pnpm cli`.
   - `packages/core` – pure domain logic, no I/O, 100% unit-test coverage: money, totals engine, splits, change, shift maths, Z aggregation, posting rules, permission/limit checks, ESC/POS document models.
   - `packages/contracts` – Zod schemas and TS types shared by web, realtime, worker and print agent.
@@ -60,7 +60,8 @@ pnpm db:generate                               # drizzle-kit migration from sche
 pnpm build                                     # CI also runs format:check, db:migrate, db:seed, build, then E2E
 pnpm db:reset -- --force                       # drop and re-create app schemas (dev only)
 pnpm cli help                                  # config CLI (menu import, users); needs --by owner/manager + PIN
-docker compose up -d --build --wait            # full stack at https://localhost (Caddy)
+docker compose up -d --build --wait            # full stack at https://localhost (Caddy); alias pnpm stack:up / stack:down
+docker compose exec db-backup sh /usr/local/bin/backup-loop.sh --now   # backup now; restore: scripts/restore.sh backups/<file>.dump
 ```
 
 One package or one test:
