@@ -4,7 +4,6 @@ import { Button } from "@pos/ui/components/button";
 import { PinPad } from "@pos/ui/components/pin-pad";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { OnlinePill } from "@/components/online-pill";
 import { WallClock } from "@/components/wall-clock";
 import { api, ApiClientError } from "@/lib/api-client";
 import { lockedUntil, pinErrorText } from "@/lib/pin-errors";
@@ -20,12 +19,10 @@ type Message = { kind: "error" | "ok"; text: string } | null;
  */
 export function LoginScreen({
   outletName,
-  footer,
   enrolled: initiallyEnrolled,
   lockedUntil: initialLock,
 }: {
   outletName: string;
-  footer: string;
   /** false: this browser has no device yet; it is enrolled before the first login. */
   enrolled: boolean;
   lockedUntil: string | null;
@@ -110,18 +107,10 @@ export function LoginScreen({
 
   return (
     <main className="grid min-h-dvh grid-cols-1 md:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
-      <section className="border-brand bg-ink text-ink-foreground flex flex-col gap-8 border-r-4 p-8 md:p-12">
-        {/* Owner 2026-12-10: the outlet's name and the clock in the middle of the panel. */}
-        <div className="flex flex-1 flex-col items-center justify-center gap-10 text-center">
-          <h1 className="text-4xl font-bold tracking-wide uppercase">
-            <span className="text-brand">●</span> {outletName}
-          </h1>
-          <WallClock />
-        </div>
-        <div className="flex flex-col items-start gap-3">
-          <OnlinePill />
-          <p className="text-ink-foreground/70 text-sm">{footer}</p>
-        </div>
+      {/* Owner 2026-12-10: only the outlet's name and the clock, in the middle of the panel. */}
+      <section className="border-brand bg-ink text-ink-foreground flex flex-col items-center justify-center gap-10 border-r-4 p-8 text-center md:p-12">
+        <h1 className="text-4xl font-bold tracking-wide uppercase">{outletName}</h1>
+        <WallClock />
       </section>
 
       <section className="bg-muted/40 flex flex-col items-center justify-center gap-6 p-6">

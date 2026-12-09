@@ -21,7 +21,7 @@ test("W1: a PIN goes straight to the POS and shows who is logged in; Log out ret
 }) => {
   const problems = watchConsole(page);
   await page.goto("/login");
-  await expect(page.getByText("New terminal")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Enter your PIN" })).toBeVisible();
   await expect(page.getByRole("button", { name: /Clock/ })).toHaveCount(0);
 
   await loginWithPin(page, "3333");
@@ -34,8 +34,7 @@ test("W1: a PIN goes straight to the POS and shows who is logged in; Log out ret
 
   await page.getByRole("button", { name: "Log out" }).click();
   await expect(page).toHaveURL(/\/login$/);
-  // The browser is a terminal now; the footer names it.
-  await expect(page.getByText(/^Terminal \d+ · Counter 1$/)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Enter your PIN" })).toBeVisible();
   await page.goto("/");
   await expect(page).toHaveURL(/\/login$/);
   expect(problems).toEqual([]);

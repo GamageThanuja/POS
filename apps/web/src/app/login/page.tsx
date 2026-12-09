@@ -2,7 +2,6 @@ import { sql } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import { pageDevice, pageSession } from "@/lib/server/auth/page";
 import { getDb } from "@/lib/server/db";
-import { inTenant } from "@/lib/server/tenant";
 import { LoginScreen } from "./login-screen";
 
 export const dynamic = "force-dynamic";
@@ -25,26 +24,15 @@ export default async function LoginPage() {
     return (
       <LoginScreen
         outletName={outlet?.name ?? "Restaurant POS"}
-        footer="New terminal"
         enrolled={false}
         lockedUntil={null}
       />
     );
   }
 
-  const register = active.registerId
-    ? await inTenant(active.tenantId, async (tx) => {
-        const [r] = await tx.execute<{ name: string }>(
-          sql`select name from registers where id = ${active.registerId}`,
-        );
-        return r?.name ?? null;
-      })
-    : null;
-
   return (
     <LoginScreen
       outletName={active.outletName}
-      footer={register ? `${active.name} · ${register}` : active.name}
       enrolled
       lockedUntil={
         active.lockedUntil && active.lockedUntil > new Date()
