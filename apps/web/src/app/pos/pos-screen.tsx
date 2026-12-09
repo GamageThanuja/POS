@@ -32,7 +32,6 @@ import {
   Trash2,
   UtensilsCrossed,
   Wallet,
-  X,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ApprovalCancelled, useApproval } from "@/components/approval";
@@ -68,10 +67,12 @@ import {
 } from "./order-dialogs";
 import { PaymentDialog } from "./payment-dialog";
 import { ReceiptDialog } from "./receipt-dialog";
+import { ReturnsDialog } from "./returns-dialog";
 import { SplitDialog, type SplitRequest } from "./split-dialog";
 import { VoidDialog } from "./void-dialog";
 
-type Notice = { kind: "error" | "ok"; text: string } | null;
+/** A toast: a short bold headline and, below it, one small detail line. */
+type Notice = { kind: "error" | "ok"; text: string; detail?: string } | null;
 type Modal =
   | { kind: "delivery"; then?: "send" }
   | { kind: "note"; lineId: string }
@@ -88,6 +89,7 @@ type Modal =
   | { kind: "price"; lineId: string }
   | { kind: "price-list" }
   | { kind: "more" }
+  | { kind: "returns" }
   | { kind: "floor"; mode: FloorMode; lineIds?: string[] }
   | { kind: "move-items" }
   | null;
@@ -150,7 +152,7 @@ export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
   const [notice, setNotice] = useState<Notice>(null);
   useEffect(() => {
     if (!notice) return;
-    const t = setTimeout(() => setNotice(null), notice.kind === "ok" ? 3500 : 8000);
+    const t = setTimeout(() => setNotice(null), notice.kind === "ok" ? 3000 : 5000);
     return () => clearTimeout(t);
   }, [notice]);
   const [busy, setBusy] = useState(false);
@@ -401,7 +403,7 @@ export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
       setDrafts([]);
       setSelected(null);
       createId.current = newId();
-      setNotice({ kind: "ok", text: `Sent to the kitchen · Order ${saved.number}` });
+      setNotice({ kind: "ok", text: "Sent to kitchen", detail: `Order ${saved.number}` });
       refresh();
       return saved;
     } catch (e) {
@@ -461,8 +463,8 @@ export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
       if (saved.status === "voided") {
         // That was the last item: the server closed the empty order and freed its table.
         startNew();
-        setNotice({ kind: "ok", text: `Order ${order.number} voided` });
-      } else setNotice({ kind: "ok", text: `${line?.name ?? "Item"} voided` });
+        setNotice({ kind: "ok", text: "Order voided", detail: `Order ${order.number}` });
+      } else setNotice({ kind: "ok", text: "Item voided", detail: line?.name });
       refresh();
     } catch (e) {
       if (e instanceof ApiClientError && e.status === 409) await stale(e.message);
@@ -491,7 +493,7 @@ export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
           }),
       );
       startNew();
-      setNotice({ kind: "ok", text: `Order ${order.number} voided` });
+      setNotice({ kind: "ok", text: "Order voided", detail: `Order ${order.number}` });
       refresh();
     } catch (e) {
       if (e instanceof ApiClientError && e.status === 409) await stale(e.message);
@@ -612,8 +614,7 @@ export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
     }
   };
 
-  const split = (r: SplitRequest) =>
-    void adjust("split", r, `Split into ${r.parts} parts. Pay each part.`);
+  const split = (r: SplitRequest) => void adjust("split", r, `Split into ${r.parts} parts`);
 
   const printPart = async (billId: string) => {
     try {
@@ -660,7 +661,7 @@ export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
             label: "Undo split",
             hint: "While no part is paid",
             disabled: order?.splits.some((p) => p.status === "paid") ?? true,
-            onClick: () => void adjust("unsplit", {}, "The split was undone"),
+            onClick: () => void adjust("unsplit", {}, "Split undone"),
           }
         : {
             label: "Split bill",
@@ -715,7 +716,17 @@ export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
               label: "Release table",
               hint: "Opened by mistake",
               disabled: !hasOrder || order.lines.some((l) => l.status !== "voided"),
-              onClick: () => void adjust("release", {}, "The table is free again"),
+              onClick: () => void adjust("release", {}, "Table released"),
+            },
+          ]
+        : []),
+      // RET1: returns of paid bills, for the roles that take payment; always a manager PIN.
+      ...(canPay
+        ? [
+            {
+              label: "Return a bill",
+              hint: "Refund a paid bill · Manager PIN",
+              onClick: () => setModal({ kind: "returns" }),
             },
           ]
         : []),
@@ -1258,34 +1269,31 @@ export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
         </section>
       </div>
 
-      {/* Toasts (owner 2026-12-09): top right, over the screen, never moving the layout. */}
+      {/* Toasts (owner 2026-12-09): top right, over the screen, never moving the layout.
+          No close button: they fade on their own (ok 3 s, errors 5 s) and taps go through them. */}
       <div
         role={notice?.kind === "error" ? "alert" : "status"}
-        className="pointer-events-none fixed top-20 right-4 z-50 flex w-[min(26rem,calc(100vw-2rem))] justify-end"
+        className="pointer-events-none fixed top-20 right-4 z-50 flex w-[min(20rem,calc(100vw-2rem))] justify-end"
       >
         {notice && (
           <p
-            key={notice.text}
-            className={`toast-in pointer-events-auto flex w-full items-start gap-3 rounded-xl px-4 py-3 text-base font-medium shadow-lg ${
-              notice.kind === "error"
-                ? "bg-destructive text-white"
-                : "bg-ink text-ink-foreground border-brand border-l-8"
+            key={`${notice.text}|${notice.detail ?? ""}`}
+            data-testid="toast"
+            className={`toast-in flex min-h-20 w-auto max-w-full min-w-56 items-center gap-3 rounded-xl px-4 py-4 shadow-lg ${
+              notice.kind === "error" ? "bg-destructive text-white" : "bg-ink text-ink-foreground"
             }`}
           >
             {notice.kind === "error" ? (
-              <CircleAlert className="mt-0.5 size-5 shrink-0" aria-hidden="true" />
+              <CircleAlert className="size-6 shrink-0" aria-hidden="true" />
             ) : (
-              <CircleCheck className="text-brand mt-0.5 size-5 shrink-0" aria-hidden="true" />
+              <CircleCheck className="size-6 shrink-0" aria-hidden="true" />
             )}
-            <span className="flex-1">{notice.text}</span>
-            <button
-              type="button"
-              aria-label="Dismiss"
-              onClick={() => setNotice(null)}
-              className="-m-1 rounded p-1 opacity-70 hover:opacity-100"
-            >
-              <X className="size-4" aria-hidden="true" />
-            </button>
+            <span className="min-w-0 flex-1">
+              <span className="block text-base leading-snug font-bold">{notice.text}</span>
+              {notice.detail && (
+                <span className="block truncate text-sm opacity-85">{notice.detail}</span>
+              )}
+            </span>
           </p>
         )}
       </div>
@@ -1524,6 +1532,22 @@ export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
       )}
       {modal?.kind === "more" && (
         <MoreDialog actions={moreActions()} onClose={() => setModal(null)} />
+      )}
+      {modal?.kind === "returns" && (
+        <ReturnsDialog
+          csrf={csrf}
+          methods={menu.paymentMethods}
+          reasons={menu.refundReasons}
+          withApproval={withApproval}
+          onDone={(slip) =>
+            setNotice({
+              kind: "ok",
+              text: `Refunded Rs. ${rs(slip.amountMinor)}`,
+              detail: `Bill ${slip.billNumber}`,
+            })
+          }
+          onClose={() => setModal(null)}
+        />
       )}
       {approvalDialog}
     </Shell>

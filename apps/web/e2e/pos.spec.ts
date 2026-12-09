@@ -139,7 +139,7 @@ test("a waiter's void needs a manager PIN (W6)", async ({ page }) => {
   for (const d of "2222") await pad.getByRole("button", { name: d, exact: true }).click();
   await page.getByRole("button", { name: "Approve" }).click();
   // Voiding the only item closes the empty order and the cart starts fresh (owner 2026-12-09).
-  await expect(page.getByText(/^Order \d+ voided$/)).toBeVisible();
+  await expect(page.getByTestId("toast")).toContainText(/Order voided\s*Order \d+/);
   await expect(order(page).getByText("Crab Soup")).toHaveCount(0);
   await expect(page.getByTestId("order-title")).not.toContainText(/Order \d+/);
   await expect(page.getByTestId("total")).toHaveText("Rs. 0.00");
@@ -285,5 +285,43 @@ test("floor plan: seat a free table, send, then transfer the order to another ta
   await page.getByRole("button", { name: "Exact" }).click();
   await page.getByRole("button", { name: "Complete payment" }).click();
   await expect(page.getByRole("heading", { name: /^Paid · Bill/ })).toBeVisible();
+  expect(problems).toEqual([]);
+});
+
+test("a cashier returns part of a paid bill with a manager PIN and gets a refund slip (RET1)", async ({
+  page,
+}) => {
+  const problems = watchConsole(page, [403]);
+  await loginWithPin(page, "3333");
+  await page.getByRole("button", { name: "Desserts", exact: true }).click();
+  await tapItem(page, "Watalappan");
+  await tapItem(page, "Watalappan");
+  await sendAndReopen(page, 2);
+  await page.getByRole("button", { name: "Pay", exact: true }).click();
+  await page.getByRole("button", { name: "+5,000" }).click();
+  await page.getByRole("button", { name: "Complete payment" }).click();
+  const paid = page.getByRole("heading", { name: /^Paid · Bill [A-Z]+-\d{6}$/ });
+  const billNumber = (await paid.textContent())!.replace("Paid · Bill ", "");
+  await page.getByRole("button", { name: "New order" }).click();
+
+  await page.getByRole("button", { name: "More", exact: true }).click();
+  await page.getByRole("button", { name: /^Return a bill/ }).click();
+  await page.getByLabel("Find a bill").fill(billNumber);
+  await page.getByRole("button", { name: new RegExp(`^${billNumber}`) }).click();
+  await page.getByRole("button", { name: "One more Watalappan" }).click();
+  await page.getByLabel("Quality complaint").check();
+  // One of two: 650.00 + VAT 18% = 767.00, back in cash (the bill was paid in cash).
+  await page.getByRole("button", { name: "Return Rs. 767.00" }).click();
+  await expect(page.getByRole("heading", { name: "Manager approval needed" })).toBeVisible();
+  const pad = page.getByRole("group", { name: "Manager PIN keypad" });
+  for (const d of "2222") await pad.getByRole("button", { name: d, exact: true }).click();
+  await page.getByRole("button", { name: "Approve return" }).click();
+
+  await expect(page.getByRole("heading", { name: `Returned · Bill ${billNumber}` })).toBeVisible();
+  const slip = page.locator(".print-area");
+  await expect(slip.getByText("*** REFUND ***")).toBeVisible();
+  await expect(slip.getByText("Approved: Kamal Perera")).toBeVisible();
+  await page.getByRole("button", { name: "Done" }).click();
+  await expect(page.getByTestId("toast")).toContainText(`Refunded Rs. 767.00Bill ${billNumber}`);
   expect(problems).toEqual([]);
 });

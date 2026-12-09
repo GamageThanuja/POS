@@ -23,7 +23,8 @@
     "./pricing/fixtures": "./src/pricing/fixtures.ts",
     "./menu": "./src/menu/import.ts",
     "./canonical": "./src/canonical/canonical.ts",
-    "./order": "./src/order/index.ts"
+    "./order": "./src/order/index.ts",
+    "./refund": "./src/refund/refund.ts"
   },
   "scripts": {
     "lint": "eslint . --max-warnings=0",

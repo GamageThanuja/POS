@@ -41,3 +41,13 @@ const dateTimeFmt = new Intl.DateTimeFormat("en-GB", {
 });
 export const hhmm = (iso: string) => timeFmt.format(new Date(iso));
 export const dateTime = (iso: string) => dateTimeFmt.format(new Date(iso));
+
+const dayTimeFmt = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Asia/Colombo",
+  day: "2-digit",
+  month: "short",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+/** "09 Dec, 23:47" for compact cards. */
+export const dayTime = (iso: string) => dayTimeFmt.format(new Date(iso));

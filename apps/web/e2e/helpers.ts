@@ -72,8 +72,8 @@ export function realtimeConnected(page: Page): Promise<void> {
  */
 export async function sendAndReopen(page: Page, items: number): Promise<number> {
   await page.getByRole("button", { name: `Send to kitchen (${items})` }).click();
-  const sent = page.getByText(/Sent to the kitchen · Order \d+/);
-  await expect(sent).toBeVisible();
+  const sent = page.getByTestId("toast");
+  await expect(sent).toContainText(/Sent to kitchen\s*Order \d+/);
   const n = Number(/Order (\d+)/.exec((await sent.textContent()) ?? "")![1]);
   await expect(page.getByTestId("total")).toHaveText("Rs. 0.00");
   await page.getByRole("button", { name: /^Open orders/ }).click();

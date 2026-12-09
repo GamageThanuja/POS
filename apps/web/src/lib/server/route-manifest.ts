@@ -47,6 +47,20 @@ export const ROUTES: RouteSpec[] = [
     permission: "order.void_order",
   },
   { path: "/api/orders/[id]/pay", method: "POST", auth: "session", permission: "payment.take" },
+  // RET1 returns of paid bills (docs/plans/RET1.md).
+  { path: "/api/bills", method: "GET", auth: "session", permission: "bill.refund" },
+  {
+    path: "/api/bills/[id]/returns",
+    method: "GET",
+    auth: "session",
+    permission: "bill.refund",
+  },
+  {
+    path: "/api/bills/[id]/returns",
+    method: "POST",
+    auth: "session",
+    permission: "bill.refund",
+  },
   // POS2 (docs/plans/POS2.md).
   {
     path: "/api/orders/[id]/discount",

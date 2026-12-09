@@ -138,6 +138,7 @@ export async function loadMenu(tx: Transaction, outletId: string): Promise<PosMe
     delivery: delivery ?? { mode: "fixed", chargeMinor: "0", zones: [] },
     voidReasons: reasons?.void ?? ["Other"],
     discountReasons: reasons?.discount ?? ["Other"],
+    refundReasons: reasons?.refund ?? ["Other"],
     combos,
     stations: [...stations],
     taxGroups: [...taxGroups],

@@ -5,6 +5,7 @@ Tick `[x]` when an item is done and tested. Each milestone ends with its **Defin
 
 ## Next steps
 
+- 2026-12-09 · Owner request **RET1** done (`docs/plans/RET1.md`): new theme, returns of paid bills, a manager PIN for every void and return. To confirm with the owner: the delivery charge goes back with the last return of a bill.
 - 2026-12-08 · Owner request **POS1** done: PIN-only start-up (no pairing, no clock in) and a working POS (order → send → pay → receipt). Plan: `docs/plans/POS1.md`. Waiting for owner review.
 - 2026-12-08 · Owner request **POS2** (`docs/plans/POS2.md`) in progress: slices A (discounts, price lists, open items, combos), B (pre-bill, split bills) and C (floor plan, transfer/merge/move/release, live updates over Socket.IO) are done. Next: slice D, the kitchen display.
 - M3 (shifts and cash) is **parked** by owner decision ("no shifts for now"): services in `git stash` "M3 shifts/cash services WIP"; schema migrations 0008/0009 are kept. The owner picks what comes next (gaps are listed in the POS1 changelog).
@@ -12,6 +13,7 @@ Tick `[x]` when an item is done and tested. Each milestone ends with its **Defin
 
 ## Owner decisions
 
+- 2026-12-09 · Every void and every return needs a manager PIN, even for a logged-in manager or owner (who may confirm with their own PIN). Returns go back by any method, defaulting to how the bill was paid. Theme: #fafafa, #f7f7f7, #dddddd, #a2c3d3, #1e97cc.
 - 2026-12-07 · Seed tax: one exclusive "VAT 18% (replace with the real registered rate)". W5 fixture → 8,900.00 + SC 890.00 + VAT 1,762.20 = **11,552.00**; W11 fixture → card 5,000.00 + cash 6,855.00 → change **303.00**.
 - 2026-12-07 · Tax base = subtotal − discounts + service charge, per tax per bill, half-up to the cent. Rs. 1 total rounding is a separate line posted to a Rounding account.
 - 2026-12-07 · Reuse the `milestone/M0` monorepo; replace Supabase per CLAUDE.md.

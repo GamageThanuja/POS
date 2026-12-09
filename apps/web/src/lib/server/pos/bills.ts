@@ -35,6 +35,8 @@ export interface BillLineAmounts {
   serviceChargeMinor: bigint;
   exclusiveTaxMinor: bigint;
   inclusiveTaxMinor: bigint;
+  /** Every tax by id, kept on the bill line for returns (RET1). */
+  taxDetail: Record<string, bigint>;
 }
 
 export interface BillAmounts {
@@ -90,6 +92,7 @@ export function amountsFromTotals(totals: TotalsResult, lines: readonly LineRow[
         netMinor: t.netMinor,
         serviceChargeMinor: t.serviceChargeMinor,
         ...splitTax(t.taxMinor, inclusive),
+        taxDetail: t.taxMinor,
       };
     }),
     taxes: totals.taxes.filter((x) => x.baseMinor > 0n).map((x) => ({ ...x })),
@@ -126,6 +129,7 @@ function amountsFromPart(
       netMinor: l.netMinor,
       serviceChargeMinor: l.serviceChargeMinor,
       ...splitTax(l.taxMinor, inclusive),
+      taxDetail: l.taxMinor,
     })),
     taxes: totals.taxes
       .filter((x) => x.baseMinor > 0n)
@@ -168,10 +172,12 @@ export async function insertBill(
     await tx.execute(sql`
       insert into bill_lines (tenant_id, bill_id, order_line_id, name, quantity, unit_price_minor, gross_minor,
                               discount_minor, net_minor, service_charge_minor, tax_minor, inclusive_tax_minor,
-                              report_group, created_by, updated_by)
+                              tax_detail, report_group, created_by, updated_by)
       values (app_tenant_id(), ${billId}, ${l.line.id}, ${l.line.name}, ${milliToQuantity(l.qtyMilli)},
               ${l.line.unit_price_minor}, ${l.grossMinor}, ${l.discountMinor}, ${l.netMinor},
-              ${l.serviceChargeMinor}, ${l.exclusiveTaxMinor}, ${l.inclusiveTaxMinor}, ${l.line.report_group},
+              ${l.serviceChargeMinor}, ${l.exclusiveTaxMinor}, ${l.inclusiveTaxMinor},
+              ${JSON.stringify(Object.fromEntries(Object.entries(l.taxDetail).map(([id, v]) => [id, v.toString()])))}::jsonb,
+              ${l.line.report_group},
               ${s.user.id}, ${s.user.id})`);
   }
   for (const t of a.taxes) {

@@ -1,5 +1,30 @@
 # Changelog
 
+## RET1: Returns, PIN for every void, new theme (2026-12-09)
+
+Owner request (`docs/plans/RET1.md`).
+
+### Built
+
+- **Theme:** the owner's palette #fafafa, #f7f7f7, #dddddd, #a2c3d3, #1e97cc in light and dark modes (`globals.css`, browser theme colour).
+- **PIN for every void and return:** voiding a line or an order and returning a bill always open W6. Managers and the owner confirm with their own PIN; cashiers and waiters need a manager's.
+- **Returns (More → Return a bill):** find a paid bill, return all of it or chosen items and quantities, choose how the money goes back (default: how it was paid) and why. A manager PIN approves it, and a refund slip prints. Several returns per bill add up to the bill exactly; the delivery charge goes back with the last one.
+- **Core:** `@pos/core/refund` `computeRefund()`, and `requiredApproval()` / `canGivePin()` in `@pos/core/auth`. Both at 100% coverage.
+- **Database:** migration 0012 (`bill_lines.tax_detail`, `refunds.delivery_minor|card_last4|reference|client_id`).
+- **API:** `GET /api/bills`, `GET|POST /api/bills/[id]/returns`.
+
+### How to test
+
+- `pnpm db:migrate`, then `pnpm dev`. Pay a bill as `3333`, then More → Return a bill, pick an item, and approve with `2222`. A manager (`2222`) voiding an order now gets the PIN pop-up too.
+- `pnpm test` (includes `returns.test.ts`) and `pnpm test:e2e` (`pos.spec.ts`).
+
+### Known gaps
+
+- Refunds have no shift yet (M3 is parked) and are not on any report until X/Z exist.
+- Reopening a paid bill (the other half of POS2 slice E) is not built.
+- Bills paid before 0012 that carry more than one tax can't be returned (the seed has one tax, so none exist).
+- The delivery charge returning with the last return is our reading of "by share", not yet confirmed by the owner.
+
 ## POS1: Simple POS, PIN to payment (2026-12-08)
 
 The owner asked for a simpler start-up and a working POS before M3 continues (`docs/plans/POS1.md`).

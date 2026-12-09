@@ -310,6 +310,8 @@ export const billLines = pgTable(
     inclusiveTaxMinor: money()
       .notNull()
       .default(sql`0`),
+    /** Every tax on this line by tax id, as minor-unit strings, for returns (migration 0012). */
+    taxDetail: jsonb(),
     reportGroup: text().notNull(),
     ...timestamps,
   },
@@ -432,8 +434,17 @@ export const refunds = pgTable(
       .notNull()
       .references(() => paymentMethods.id),
     amountMinor: money().notNull(),
+    /** The delivery charge given back with the last return of a delivery bill. */
+    deliveryMinor: money()
+      .notNull()
+      .default(sql`0`),
     reasonCode: text().notNull(),
     reasonNote: text(),
+    /** Recorded, not processed (CLAUDE.md rule 7). */
+    cardLast4: char({ length: 4 }),
+    reference: text(),
+    /** The client's id for the return: a retry never refunds twice (rule 8). */
+    clientId: uuid(),
     requestedBy: uuid()
       .notNull()
       .references(() => users.id),
@@ -444,6 +455,12 @@ export const refunds = pgTable(
   },
   (t) => [
     check("refunds_amount_check", sql`${t.amountMinor} > 0`),
+    check("refunds_delivery_check", sql`${t.deliveryMinor} >= 0`),
+    check("refunds_last4_check", sql`${t.cardLast4} is null or ${t.cardLast4} ~ '^[0-9]{4}$'`),
+    check("refunds_reference_check", sql`${t.reference} is null or length(${t.reference}) <= 64`),
+    uniqueIndex("refunds_client_uq")
+      .on(t.tenantId, t.clientId)
+      .where(sql`${t.clientId} is not null`),
     index("refunds_day_idx").on(t.businessDayId),
     index("refunds_bill_idx").on(t.billId),
     index("refunds_shift_idx").on(t.shiftId),
@@ -471,7 +488,10 @@ export const refundLines = pgTable(
       .default(sql`0`),
     ...timestamps,
   },
-  (t) => [check("refund_lines_qty_check", sql`${t.quantity} > 0`)],
+  (t) => [
+    check("refund_lines_qty_check", sql`${t.quantity} > 0`),
+    index("refund_lines_bill_line_idx").on(t.billLineId),
+  ],
 );
 
 /** X reports (FR-CSH-08): changes nothing, frozen for reprint. */

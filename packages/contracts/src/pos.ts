@@ -92,6 +92,8 @@ export interface PosMenu {
   };
   voidReasons: string[];
   discountReasons: string[];
+  /** Reasons for returning a paid bill (URS §11). */
+  refundReasons: string[];
   /** Combo choice groups by combo item id (FR-ORD-05). */
   combos: Record<string, ComboGroupInfo[]>;
   /** For open items (FR-ORD-23). */
@@ -441,4 +443,91 @@ export interface ReceiptView {
     reference: string | null;
   }[];
   changeMinor: string;
+}
+
+// ── Returns of paid bills (docs/plans/RET1.md; URS §11, FR-VOID-04) ─────────
+
+export const returnSchema = z.object({
+  /** Client UUIDv7 for the return: a retry never refunds twice (CLAUDE.md rule 8). */
+  clientId: uuid,
+  /** Top-level bill lines and how many of each go back; a combo's parts follow it. */
+  lines: z
+    .array(z.object({ billLineId: uuid, quantity: quantityString }))
+    .min(1)
+    .max(100),
+  /** How the money goes back (recorded, not processed: rule 7). */
+  methodId: uuid,
+  reason: z.string().trim().min(1).max(80),
+  cardLast4: z
+    .string()
+    .regex(/^\d{4}$/, "the last 4 digits")
+    .optional(),
+  reference: z.string().trim().min(1).max(64).optional(),
+});
+export type ReturnInput = z.input<typeof returnSchema>;
+
+/** A paid bill in the Returns list. */
+export interface PaidBillSummary {
+  billId: string;
+  number: string;
+  orderNumber: number;
+  type: OrderType;
+  label: string;
+  paidAt: string;
+  totalMinor: string;
+  refundedMinor: string;
+}
+
+/** A return as printed on the refund slip. */
+export interface RefundSlipView {
+  refundId: string;
+  billNumber: string;
+  orderNumber: number;
+  label: string;
+  outlet: { name: string; address: string | null; phone: string | null };
+  at: string;
+  method: string;
+  amountMinor: string;
+  cardLast4: string | null;
+  reference: string | null;
+  reason: string;
+  requestedBy: string;
+  approvedBy: string | null;
+  lines: { name: string; quantity: string; amountMinor: string }[];
+  serviceChargeMinor: string;
+  taxes: { name: string; amountMinor: string }[];
+  deliveryMinor: string;
+  roundingMinor: string;
+}
+
+/** A paid bill opened for a return: what is left, in the shape @pos/core/refund needs. */
+export interface ReturnableBillView {
+  billId: string;
+  number: string;
+  orderNumber: number;
+  label: string;
+  paidAt: string;
+  totalMinor: string;
+  refundedMinor: string;
+  /** Why this bill can't be returned here, or null. */
+  blocked: string | null;
+  lines: {
+    id: string;
+    parentId: string | null;
+    name: string;
+    quantity: string;
+    refundedQuantity: string;
+    unitPriceMinor: string;
+    netMinor: string;
+    serviceChargeMinor: string;
+    taxMinor: Record<string, string>;
+    reportGroup: string;
+    addons: string[];
+  }[];
+  inclusiveTaxIds: string[];
+  deliveryChargeMinor: string;
+  roundingMinor: string;
+  /** How the bill was paid, so the refund can default to it. */
+  paidWith: { methodId: string; method: string; amountMinor: string }[];
+  returns: RefundSlipView[];
 }
