@@ -6,80 +6,82 @@
 @custom-variant dark (&:is(.dark *));
 
 /*
- * Owner palette (2026-12-08): #220633 plum, #1e4308 forest, #2c600c green,
- * #6b8f54 sage, #e9efe6 mist. Light mode is mist with plum text and green
- * actions; dark mode is deep plum with mist text and sage accents. "ink" is
- * the chrome (top bar, selected tabs); "busy" fills occupied tables so they
- * stand out from the floor in both modes.
+ * Owner palette (2026-12-09): #fafafa snow, #f7f7f7 smoke, #dddddd silver,
+ * #a2c3d3 mist blue, #1e97cc sky. Light mode is snow with deep-blue text and
+ * sky actions; dark mode is deep blue with snow text and mist-blue accents.
+ * "deep" is sky darkened for readable text (the palette has no dark colour).
+ * "ink" is the chrome (top bar, selected tabs); "busy" fills occupied tables
+ * so they stand out from the floor in both modes.
  */
 :root {
   --radius: 0.625rem;
-  --plum: #220633;
-  --forest: #1e4308;
-  --green: #2c600c;
-  --sage: #6b8f54;
-  --mist: #e9efe6;
+  --snow: #fafafa;
+  --smoke: #f7f7f7;
+  --silver: #dddddd;
+  --mist-blue: #a2c3d3;
+  --sky: #1e97cc;
+  --deep: color-mix(in oklab, var(--sky) 32%, black);
 
-  --background: #f6f9f4;
-  --foreground: var(--plum);
+  --background: var(--snow);
+  --foreground: var(--deep);
   --card: #ffffff;
-  --card-foreground: var(--plum);
+  --card-foreground: var(--deep);
   --popover: #ffffff;
-  --popover-foreground: var(--plum);
-  --primary: var(--green);
+  --popover-foreground: var(--deep);
+  --primary: var(--sky);
   --primary-foreground: #ffffff;
-  --secondary: var(--mist);
-  --secondary-foreground: var(--plum);
-  --muted: var(--mist);
-  --muted-foreground: color-mix(in oklab, var(--plum) 62%, white);
-  --accent: color-mix(in oklab, var(--sage) 18%, white);
-  --accent-foreground: var(--forest);
+  --secondary: var(--smoke);
+  --secondary-foreground: var(--deep);
+  --muted: var(--smoke);
+  --muted-foreground: color-mix(in oklab, var(--deep) 62%, white);
+  --accent: color-mix(in oklab, var(--mist-blue) 30%, white);
+  --accent-foreground: var(--deep);
   --destructive: #b42318;
-  --border: color-mix(in oklab, var(--sage) 38%, white);
-  --input: color-mix(in oklab, var(--sage) 38%, white);
-  --ring: var(--sage);
-  --sidebar: var(--mist);
-  --sidebar-foreground: var(--plum);
-  --sidebar-accent: color-mix(in oklab, var(--sage) 18%, white);
-  --sidebar-border: color-mix(in oklab, var(--sage) 38%, white);
-  --ink: var(--plum);
-  --ink-foreground: var(--mist);
-  --brand: var(--green);
-  --brand-soft: color-mix(in oklab, var(--sage) 22%, white);
-  --busy: var(--plum);
-  --busy-foreground: var(--mist);
+  --border: var(--silver);
+  --input: var(--silver);
+  --ring: var(--sky);
+  --sidebar: var(--smoke);
+  --sidebar-foreground: var(--deep);
+  --sidebar-accent: color-mix(in oklab, var(--mist-blue) 30%, white);
+  --sidebar-border: var(--silver);
+  --ink: var(--sky);
+  --ink-foreground: #ffffff;
+  --brand: var(--sky);
+  --brand-soft: color-mix(in oklab, var(--mist-blue) 40%, white);
+  --busy: var(--deep);
+  --busy-foreground: var(--snow);
 }
 
 .dark {
-  --background: color-mix(in oklab, var(--plum) 70%, black);
-  --foreground: var(--mist);
-  --card: var(--plum);
-  --card-foreground: var(--mist);
-  --popover: var(--plum);
-  --popover-foreground: var(--mist);
-  --primary: var(--green);
+  --background: color-mix(in oklab, var(--deep) 75%, black);
+  --foreground: var(--snow);
+  --card: var(--deep);
+  --card-foreground: var(--snow);
+  --popover: var(--deep);
+  --popover-foreground: var(--snow);
+  --primary: var(--sky);
   --primary-foreground: #ffffff;
-  --secondary: color-mix(in oklab, var(--plum) 75%, var(--sage));
-  --secondary-foreground: var(--mist);
-  --muted: color-mix(in oklab, var(--plum) 85%, var(--sage));
-  --muted-foreground: color-mix(in oklab, var(--mist) 70%, var(--plum));
-  --accent: color-mix(in oklab, var(--plum) 70%, var(--sage));
-  --accent-foreground: var(--mist);
+  --secondary: color-mix(in oklab, var(--deep) 75%, var(--mist-blue));
+  --secondary-foreground: var(--snow);
+  --muted: color-mix(in oklab, var(--deep) 85%, var(--mist-blue));
+  --muted-foreground: color-mix(in oklab, var(--silver) 75%, var(--deep));
+  --accent: color-mix(in oklab, var(--deep) 70%, var(--mist-blue));
+  --accent-foreground: var(--snow);
   --destructive: #f97066;
-  --border: color-mix(in oklab, var(--plum) 55%, var(--sage));
-  --input: color-mix(in oklab, var(--plum) 55%, var(--sage));
-  --ring: var(--sage);
-  --sidebar: var(--plum);
-  --sidebar-foreground: var(--mist);
-  --sidebar-accent: color-mix(in oklab, var(--plum) 70%, var(--sage));
-  --sidebar-border: color-mix(in oklab, var(--plum) 55%, var(--sage));
-  --ink: var(--forest);
-  --ink-foreground: var(--mist);
-  --brand: var(--sage);
-  --brand-soft: color-mix(in oklab, var(--plum) 60%, var(--green));
-  /* Busy tables must stand out from the dark floor: mist on plum would vanish. */
-  --busy: var(--mist);
-  --busy-foreground: var(--plum);
+  --border: color-mix(in oklab, var(--deep) 55%, var(--mist-blue));
+  --input: color-mix(in oklab, var(--deep) 55%, var(--mist-blue));
+  --ring: var(--mist-blue);
+  --sidebar: var(--deep);
+  --sidebar-foreground: var(--snow);
+  --sidebar-accent: color-mix(in oklab, var(--deep) 70%, var(--mist-blue));
+  --sidebar-border: color-mix(in oklab, var(--deep) 55%, var(--mist-blue));
+  --ink: color-mix(in oklab, var(--sky) 70%, black);
+  --ink-foreground: var(--snow);
+  --brand: var(--mist-blue);
+  --brand-soft: color-mix(in oklab, var(--deep) 60%, var(--sky));
+  /* Busy tables must stand out from the dark floor: deep on deep would vanish. */
+  --busy: var(--mist-blue);
+  --busy-foreground: var(--deep);
 }
 
 @theme inline {
