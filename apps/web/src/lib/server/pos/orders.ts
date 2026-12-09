@@ -32,6 +32,7 @@ import { authorize } from "../auth/permissions";
 import { auditActor, type SessionCtx } from "../auth/session";
 import { badRequest, conflict, HttpError } from "../http";
 import { getSetting } from "../settings";
+import { kitchenOf } from "../kds/kds";
 import { checkPriceList, loadTotalsConfig, priceListFor } from "./config";
 import { authorizeOpenItems } from "./adjust";
 import { splitView } from "./bills";
@@ -359,10 +360,28 @@ export async function createTickets(
     if (!l.stationId) continue;
     byStation.set(l.stationId, [...(byStation.get(l.stationId) ?? []), l]);
   }
+  // FR-KIT-14: a station set to accept automatically (the Bar), or an outlet that
+  // doesn't ask for acceptance, starts its cards at Cooking.
+  const cooking = kind === "new" || kind === "addon";
+  const ordering = cooking ? await getSetting(tx, s.outletId, "ordering") : undefined;
+  const autoStations = new Set(
+    cooking && byStation.size > 0
+      ? (
+          await tx.execute<{ id: string }>(sql`
+            select id from stations
+            where id = any(${sql.param([...byStation.keys()])}::uuid[])
+              and (auto_accept or ${ordering?.requireKitchenAcceptance === false})`)
+        ).map((r) => r.id)
+      : [],
+  );
   for (const [stationId, stationLines] of byStation) {
+    const auto = autoStations.has(stationId);
     const [ticket] = await tx.execute<{ id: string }>(sql`
-      insert into kitchen_tickets (tenant_id, outlet_id, order_id, station_id, round_id, kind, table_label, created_by, updated_by)
-      values (app_tenant_id(), ${s.outletId}, ${order.id}, ${stationId}, ${roundId}, ${kind}, ${order.label}, ${s.user.id}, ${s.user.id})
+      insert into kitchen_tickets (tenant_id, outlet_id, order_id, station_id, round_id, kind, table_label,
+                                   status, accepted_by, accepted_at, created_by, updated_by)
+      values (app_tenant_id(), ${s.outletId}, ${order.id}, ${stationId}, ${roundId}, ${kind}, ${order.label},
+              ${auto ? "cooking" : "new"}, ${auto ? s.user.id : null}, ${auto ? sql`now()` : null},
+              ${s.user.id}, ${s.user.id})
       returning id`);
     for (const l of stationLines) {
       await tx.execute(sql`
@@ -910,6 +929,7 @@ export async function loadOrder(
   const totals = await orderTotals(tx, outletId, o, lines);
   const byLine = new Map(totals.lines.map((l) => [l.id, l]));
   const bill = await billDiscount(tx, o.id);
+  const kitchen = await kitchenOf(tx, [o.id]);
   return {
     id: o.id,
     number: o.number,
@@ -951,6 +971,7 @@ export async function loadOrder(
       lineDiscountMinor: (byLine.get(l.id)?.lineDiscountMinor ?? 0n).toString(),
       seat: l.seat,
       courseName: l.course_name,
+      kitchenRejected: kitchen.rejected.get(l.id) ?? null,
     })),
     totals: totalsView(totals),
     billDiscount: bill ? { kind: bill.kind, value: bill.value, reason: bill.reason_code } : null,
@@ -967,6 +988,7 @@ export async function loadOrder(
       .then((r) => [...r]),
     preBillPrinted: o.status === "bill_printed",
     splits: await splitView(tx, o.id),
+    kitchen: kitchen.views.get(o.id)!,
   };
 }
 
@@ -991,6 +1013,10 @@ export async function listOpenOrders(
     where o.outlet_id = ${outletId} and o.status in ('open', 'bill_printed')
     order by o.opened_at`);
   const totalsById = await totalsOf(tx, outletId, rows);
+  const kitchen = await kitchenOf(
+    tx,
+    rows.map((r) => r.id),
+  );
   const out: OpenOrderSummary[] = [];
   for (const r of rows) {
     const totals = totalsById.get(r.id)!;
@@ -1002,6 +1028,8 @@ export async function listOpenOrders(
       totalMinor: totals.totalMinor.toString(),
       openedAt: new Date(r.opened_at).toISOString(),
       version: r.version,
+      kitchen: kitchen.views.get(r.id)?.status ?? null,
+      kitchenReady: kitchen.views.get(r.id)?.ready ?? [],
     });
   }
   return out;

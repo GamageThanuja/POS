@@ -75,6 +75,7 @@ export async function seedPhase1(tx: Transaction, opts: SeedOptions): Promise<Se
           set: {
             name: st.name,
             ticketLabel: st.ticketLabel,
+            archivedAt: null,
             autoAccept: st.autoAccept,
             sort: st.sort,
           },

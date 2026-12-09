@@ -15,7 +15,7 @@ import { POST as createRoute } from "@/app/api/orders/route";
 import { POST as payRoute } from "@/app/api/orders/[id]/pay/route";
 import { GET as billsRoute } from "@/app/api/bills/route";
 import { GET as returnableRoute, POST as returnRoute } from "@/app/api/bills/[id]/returns/route";
-import { freshLimits, TestClient } from "../../../../test/client";
+import { freshLimits, TestClient, finishKitchen } from "../../../../test/client";
 import { inTenant } from "../tenant";
 
 /**
@@ -59,6 +59,7 @@ describe.skipIf(!enabled)("RET1 returns (integration)", () => {
       },
     });
     expect(o.status, JSON.stringify(o.json)).toBe(201);
+    await finishKitchen(SEED_TENANT_ID, o.json.id);
     const p = await c.call(payRoute, "", {
       params: { id: o.json.id },
       body: {

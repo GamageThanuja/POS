@@ -47,6 +47,45 @@ export const ROUTES: RouteSpec[] = [
     permission: "order.void_order",
   },
   { path: "/api/orders/[id]/pay", method: "POST", auth: "session", permission: "payment.take" },
+  // M6 kitchen display (docs/plans/M6.md).
+  { path: "/api/kds", method: "GET", auth: "session", permission: "kds.use" },
+  { path: "/api/kds/sold-out", method: "POST", auth: "session", permission: "kds.sold_out" },
+  {
+    path: "/api/kds/tickets/[id]/accept",
+    method: "POST",
+    auth: "session",
+    permission: "kds.use",
+  },
+  {
+    path: "/api/kds/tickets/[id]/line",
+    method: "POST",
+    auth: "session",
+    permission: "kds.use",
+  },
+  {
+    path: "/api/kds/tickets/[id]/finish",
+    method: "POST",
+    auth: "session",
+    permission: "kds.use",
+  },
+  {
+    path: "/api/kds/tickets/[id]/serve",
+    method: "POST",
+    auth: "session",
+    permission: "kds.use",
+  },
+  {
+    path: "/api/kds/tickets/[id]/recall",
+    method: "POST",
+    auth: "session",
+    permission: "kds.use",
+  },
+  {
+    path: "/api/kds/tickets/[id]/reject",
+    method: "POST",
+    auth: "session",
+    permission: "kds.use",
+  },
   // RET1 returns of paid bills (docs/plans/RET1.md).
   { path: "/api/bills", method: "GET", auth: "session", permission: "bill.refund" },
   {

@@ -5,9 +5,10 @@ const pepper = "ab".repeat(32);
 const outlet = "019af000-0000-7000-8000-000000000002";
 
 describe("PINs", () => {
-  it("accepts 4–6 digits only", () => {
-    for (const ok of ["1234", "12345", "123456"]) expect(isValidPin(ok)).toBe(true);
-    for (const bad of ["123", "1234567", "12a4", " 1234", ""]) expect(isValidPin(bad)).toBe(false);
+  it("accepts exactly 4 digits (owner 2026-12-10)", () => {
+    for (const ok of ["1234", "0000", "9876"]) expect(isValidPin(ok)).toBe(true);
+    for (const bad of ["123", "12345", "123456", "12a4", " 1234", ""])
+      expect(isValidPin(bad)).toBe(false);
   });
 
   it("hashes with argon2id and verifies", async () => {
@@ -18,7 +19,7 @@ describe("PINs", () => {
     expect(await verifyPin(h, "4822")).toBe(false);
     expect(await verifyPin(h, "abc")).toBe(false);
     expect(await verifyPin("not-a-hash", "4821")).toBe(false);
-    await expect(hashPin("12")).rejects.toThrow(/4 to 6/);
+    await expect(hashPin("12")).rejects.toThrow(/4 digits/);
   });
 
   it("derives a per-outlet lookup key", () => {
@@ -29,6 +30,6 @@ describe("PINs", () => {
     expect(safeEqual(a, pinLookupKey(pepper, outlet, "4822"))).toBe(false);
     expect(safeEqual(a, Buffer.alloc(31))).toBe(false);
     expect(() => pinLookupKey("abcd", outlet, "4821")).toThrow(/PIN_PEPPER/);
-    expect(() => pinLookupKey(pepper, outlet, "1")).toThrow(/4 to 6/);
+    expect(() => pinLookupKey(pepper, outlet, "1")).toThrow(/4 digits/);
   });
 });

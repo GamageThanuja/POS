@@ -145,7 +145,7 @@ export const users = pgTable(
     roleId: uuid()
       .notNull()
       .references(() => roles.id),
-    /** argon2id hash of the 4–6 digit PIN (FR-USR-01, NFR-06). */
+    /** argon2id hash of the 4-digit PIN (FR-USR-01, NFR-06). */
     pinHash: text().notNull(),
     mustChangePin: boolean().notNull().default(true),
     status: text().notNull().default("active"),

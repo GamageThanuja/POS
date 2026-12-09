@@ -12,7 +12,7 @@ import { POST as moveRoute } from "@/app/api/orders/[id]/move-lines/route";
 import { POST as mergeRoute } from "@/app/api/orders/[id]/merge-tables/route";
 import { POST as releaseRoute } from "@/app/api/orders/[id]/release/route";
 import { POST as payRoute } from "@/app/api/orders/[id]/pay/route";
-import { freshLimits, TestClient } from "../../../../test/client";
+import { freshLimits, TestClient, finishKitchen } from "../../../../test/client";
 import { inTenant } from "../tenant";
 
 /** POS2 slice C (docs/plans/POS2.md): floor plan and table operations (FR-TBL-05, -07..-10, -12). */
@@ -154,6 +154,7 @@ describe.skipIf(!enabled)("POS2 floor plan and table operations (integration)", 
     expect((await table(extra.id)).currentOrderId).toBe(a.order.id);
 
     const cash = menu.paymentMethods.find((m) => m.code === "CASH")!.id;
+    await finishKitchen(SEED_TENANT_ID, merged.id);
     const paid = await cashier.call(payRoute, "", {
       params: { id: merged.id },
       body: {

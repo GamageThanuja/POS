@@ -67,10 +67,10 @@ describe.skipIf(!adminUrl)("Phase 1 schema (integration)", () => {
       expect(Object.fromEntries(counts.map((r) => [r.t, r.n]))).toEqual({
         areas: 3,
         tables: 22,
-        stations: 2,
+        stations: 4,
         users: 8,
         roles: 5,
-        items: 66,
+        items: 75,
         combos: 3,
         price_lists: 2,
         printers: 4,

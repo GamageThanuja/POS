@@ -13,7 +13,7 @@ import { POST as splitRoute } from "@/app/api/orders/[id]/split/route";
 import { POST as unsplitRoute } from "@/app/api/orders/[id]/unsplit/route";
 import { POST as payRoute } from "@/app/api/orders/[id]/pay/route";
 import { GET as billRoute } from "@/app/api/bills/[id]/route";
-import { freshLimits, TestClient } from "../../../../test/client";
+import { freshLimits, TestClient, finishKitchen } from "../../../../test/client";
 import { inTenant } from "../tenant";
 
 /** POS2 slice B (docs/plans/POS2.md): pre-bill and split bills (FR-BIL-01..-03, -13). */
@@ -32,8 +32,9 @@ describe.skipIf(!enabled)("POS2 pre-bill and split bills (integration)", () => {
   const cash = () => menu.paymentMethods.find((m) => m.code === "CASH")!.id;
   const get = async (c: TestClient, id: string) =>
     (await c.call(getRoute, "", { params: { id } })).json as OrderView;
-  const pay = (c: TestClient, o: unknown, amountMinor: string, billId?: string) => {
+  const pay = async (c: TestClient, o: unknown, amountMinor: string, billId?: string) => {
     const order = o as OrderView;
+    await finishKitchen(SEED_TENANT_ID, order.id);
     return c.call(payRoute, "", {
       params: { id: order.id },
       body: {

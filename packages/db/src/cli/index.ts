@@ -28,8 +28,8 @@ Menu
 
 Staff
   user:list
-  user:add --name "<name>" --role <owner|manager|cashier|waiter|kitchen> [--mobile <no>] [--pin <4-6 digits>] --by "<name>"
-  user:reset-pin --name "<name>" [--pin <4-6 digits>] --by "<name>"
+  user:add --name "<name>" --role <owner|manager|cashier|waiter|kitchen> [--mobile <no>] [--pin <4 digits>] --by "<name>"
+  user:reset-pin --name "<name>" [--pin <4 digits>] --by "<name>"
   user:deactivate --name "<name>" --by "<name>"
 
 Devices (pairing happens on the device: open the POS and a manager approves it)

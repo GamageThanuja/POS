@@ -4,6 +4,7 @@ import { settle, type MethodKind } from "@pos/core/payment";
 import type { PayInput, ReceiptView } from "@pos/contracts/pos";
 import type { Transaction } from "@pos/db";
 import { sql } from "drizzle-orm";
+import { preparingOrders } from "../kds/kds";
 import { writeAudit } from "../audit";
 import { auditActor, type SessionCtx } from "../auth/session";
 import { badRequest, conflict, HttpError } from "../http";
@@ -53,6 +54,11 @@ export async function payOrder(
   if (!s.device.registerId)
     throw new HttpError(409, "conflict", "Payments are taken on a counter terminal.");
   const o = await lockOrder(tx, s, orderId, input.version, { split: true });
+  // Owner 2026-12-10: only an order the kitchen has finished can be paid.
+  if ((await preparingOrders(tx, [o.id])).size > 0)
+    throw conflict(
+      `The kitchen is still preparing order ${o.number}. Take payment once it is ready.`,
+    );
   const parts = await openSplitParts(tx, o.id);
 
   // What is being paid: one part of a split (FR-BIL-02, -03) or the whole order.

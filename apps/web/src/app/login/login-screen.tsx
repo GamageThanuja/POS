@@ -62,7 +62,7 @@ export function LoginScreen({
       if (e instanceof ApiClientError && e.code === "pin_change_required") {
         setOldPin(body.pin);
         setStep("new");
-        setMessage({ kind: "ok", text: "Welcome! Choose your own PIN (4 to 6 digits)." });
+        setMessage({ kind: "ok", text: "Welcome! Choose your own 4-digit PIN." });
       } else if (e instanceof ApiClientError && e.code === "pin_taken") {
         setStep("new");
         fail(e);
@@ -110,8 +110,9 @@ export function LoginScreen({
 
   return (
     <main className="grid min-h-dvh grid-cols-1 md:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
-      <section className="border-brand bg-ink text-ink-foreground flex flex-col justify-between gap-8 border-r-4 p-8 md:p-12">
-        <div className="flex flex-col gap-10">
+      <section className="border-brand bg-ink text-ink-foreground flex flex-col gap-8 border-r-4 p-8 md:p-12">
+        {/* Owner 2026-12-10: the outlet's name and the clock in the middle of the panel. */}
+        <div className="flex flex-1 flex-col items-center justify-center gap-10 text-center">
           <h1 className="text-4xl font-bold tracking-wide uppercase">
             <span className="text-brand">●</span> {outletName}
           </h1>

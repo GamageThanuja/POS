@@ -155,3 +155,18 @@ export class TestClient {
 export function freshLimits() {
   resetRateLimits();
 }
+
+/**
+ * Owner 2026-12-10: an order is paid only once the kitchen has finished it.
+ * Suites that test payments, not the kitchen, finish its cards first. The
+ * kitchen flow itself is tested through the API in lib/server/kds/kds.test.ts.
+ */
+export async function finishKitchen(tenantId: string, orderId: string) {
+  await inTenant(tenantId, (tx) =>
+    tx.execute(sql`
+      update kitchen_tickets
+      set status = 'completed', accepted_at = coalesce(accepted_at, now()),
+          ready_at = coalesce(ready_at, now()), completed_at = now(), version = version + 1
+      where order_id = ${orderId} and kind in ('new', 'addon') and status in ('new', 'cooking')`),
+  );
+}

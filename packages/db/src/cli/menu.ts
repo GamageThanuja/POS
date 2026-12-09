@@ -78,7 +78,7 @@ export async function writeTemplate(file: string): Promise<void> {
     "",
     "Rice & Kottu",
     "1200.00",
-    "Kitchen",
+    "Food stall",
     "Main",
     "STD",
     "Size, Extras, Remove",

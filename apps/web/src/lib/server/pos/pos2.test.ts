@@ -11,7 +11,7 @@ import { POST as priceRoute } from "@/app/api/orders/[id]/line-price/route";
 import { POST as priceListRoute } from "@/app/api/orders/[id]/price-list/route";
 import { POST as voidLineRoute } from "@/app/api/orders/[id]/void-line/route";
 import { POST as payRoute } from "@/app/api/orders/[id]/pay/route";
-import { freshLimits, TestClient } from "../../../../test/client";
+import { freshLimits, TestClient, finishKitchen } from "../../../../test/client";
 import { inTenant } from "../tenant";
 
 /**
@@ -87,6 +87,7 @@ describe.skipIf(!enabled)("POS2 discounts, prices, open items and combos (integr
     });
 
     const cash = menu.paymentMethods.find((m) => m.code === "CASH")!.id;
+    await finishKitchen(SEED_TENANT_ID, o.id);
     const p = await cashier.call(payRoute, "", {
       params: { id: o.id },
       body: {
@@ -210,7 +211,7 @@ describe.skipIf(!enabled)("POS2 discounts, prices, open items and combos (integr
 
   it("FR-ORD-23: open items within the waiter's Rs. 2,000 go through; above it need a manager", async () => {
     const tax = menu.taxGroups[0]!.id;
-    const kitchen = menu.stations.find((s) => s.name.toLowerCase().includes("kitchen"))!.id;
+    const kitchen = menu.stations.find((s) => s.name === "Food stall")!.id;
     const fish = {
       id: newId(),
       quantity: "1",
@@ -280,7 +281,7 @@ describe.skipIf(!enabled)("POS2 discounts, prices, open items and combos (integr
     const stations = await q<{ code: string }>(sql`
       select s.code from kitchen_tickets t join stations s on s.id = t.station_id
       where t.order_id = ${o.id} order by s.code`);
-    expect(stations.map((s) => s.code)).toEqual(["BAR", "KITCHEN"]);
+    expect(stations.map((s) => s.code)).toEqual(["JUICE", "KITCHEN"]);
 
     const missing = await cashier.call(createRoute, "/api/orders", {
       body: {

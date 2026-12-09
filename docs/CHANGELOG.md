@@ -1,5 +1,65 @@
 # Changelog
 
+## FIX1: Owner bug list (2026-12-10)
+
+- **PINs are exactly 4 digits** (owner 2026-12-10; the URS FR-USR-01 allows 4–6): `pinSchema`, `PIN_PATTERN`, the CLI and the keypad (stops at 4).
+- **Login screen:** the outlet name and clock are centred in the left panel.
+- **Pay only finished orders:** `preparingOrders()` (kds.ts) finds orders with a New/Cooking card that still has something to make; `payOrder` refuses them (409) and `OrderView.kitchen.preparing` disables Pay ("Kitchen still preparing"); the open order polls every 10 s while preparing. Applies to every order type.
+- **Stall dropdown** is drawn by the app (button + listbox, keyboard accessible) instead of the native `<select>`, so it looks the same on macOS, Windows and Android; the arrow has room.
+- Tests: `finishKitchen()` test helper; E2E `sendAndReopen` finishes and serves the kitchen through the API (opt out with `{ finishKitchen: false }`); new kds.test case for the payment gate.
+
+## STALLS: Several stalls in one outlet (2026-12-10)
+
+Owner request (`docs/plans/STALLS.md`).
+
+### Built
+
+- **Stalls:** Food stall, Ice cream stall, Juice bar and Bar, each with its own menu and its own kitchen screen. One cashier sells from all of them on one bill. A stall is a station, so there is no schema change.
+- **POS:** a stall dropdown in the header, next to the light/dark button. The POS shows only that stall's menu, and search stays inside it. The choice is remembered on the device. To add another stall's item to the same bill, switch the dropdown. The user's name and Online status sit in the middle of the header in one bordered chip.
+- **Demo menu:** the Juice bar takes over the Drinks and adds Smoothies. The new Ice cream stall has 6 items and a Toppings add-on. The Kitchen is now called "Food stall".
+- **Kitchen screen:** the same header as the POS: clock and Completed on the left, the user and Online chip in the middle, the stall dropdown, light/dark button and Log out on the right (`components/user-status.tsx`, `components/stall-select.tsx`). No toasts (owner request). A refused change just reloads the cards. Each stall's sold-out list shows only its own items.
+
+### How to test
+
+- `pnpm db:seed` (it adds the stalls to an existing database), then log in as a cashier (3333) and switch stall tabs. A mixed order sends one card to each stall's kitchen screen.
+
+### Known gaps
+
+- The per-stall sales breakdown comes with the Z report (M3, parked). Order lines already store their stall.
+- Users can't be limited to one stall yet.
+
+## M6: Kitchen display (2026-12-10)
+
+Owner request (`docs/plans/M6.md`; URS §7, W9).
+
+### Built
+
+- **`/kds` screen (W9, as a board):** station tabs (Kitchen, Bar) and three columns, New orders → Cooking → Ready, with counts (owner request 2026-12-10). Completed orders sit behind a "Completed" button in the top bar. Each card shows the table or takeaway name, order number, waiter, guests, a timer, and the items with add-ons, notes and course headings. Kitchen staff (PIN 5555) land here after the PIN. Managers and the owner can open it too.
+- **Flow:** pick an estimate (10/15/20/30 min) → Accept moves the card to Cooking ("Ready by 13:15") → **Finish** moves it to Ready → Served clears it to Completed. Ticking single items is optional: when the last one is ticked, the card moves to Ready on its own. Recall works within 30 minutes.
+- **Timers and alerts:** amber after 10 min and red after 20 (per station). A card not accepted within 3 min gets a flashing "Not accepted" bar. The Bar station accepts automatically.
+- **Special cards:** ADD-ON for later rounds. CANCEL and MOVED notices clear with OK. An item voided after it was sent is struck through in red on its card. A card with nothing left to cook clears with OK.
+- **Reject a line** before accepting, with a reason. The waiter sees "Kitchen: Out of stock · void it" on the order and voids it with the manager PIN.
+- **Side panel:** totals of every item still to cook. Mark an item sold out (the POS greys it out) and undo.
+- **Waiter side:** the order shows each station's status ("Kitchen: Cooking · ready by 13:15"). Open orders cards carry a badge: Waiting for kitchen, Cooking, Ready to serve or Served.
+- **Food ready alert (owner request 2026-12-10):** when the kitchen taps Finish on a dine-in order, every POS shows a green "Table 3 is ready" toast. It repeats every minute until the kitchen taps Served. Tapping it opens the order, or the floor plan when several tables are waiting.
+- **Floor plan:** busy tables show the kitchen's status (Waiting, Cooking, Ready, Served). A table with food ready gets a green ring and a flashing "Ready" chip, and the legend has "Food ready".
+- **Live:** `kds.ticket.updated` and `item.availability` refresh the KDS and the waiters' orders. The KDS also polls every 10 s.
+- **API:** `GET /api/kds`, `POST /api/kds/tickets/[id]/{accept,line,finish,serve,recall,reject}`, `POST /api/kds/sold-out`. Every change checks the card's version (rule 15) and writes an audit row.
+- **Core:** `@pos/core/kitchen` (timers, alerts, recall window, status after a tick, item totals, order status), at 100% coverage.
+
+### How to test
+
+- `pnpm --filter web exec vitest run src/lib/server/kds`, then `pnpm --filter web exec playwright test e2e/kds.spec.ts`.
+- By hand: log in as a waiter (4444) in one browser and send an order. Log in as kitchen (5555) in another and accept, tick and serve it. Watch the waiter's order update.
+
+### Known gaps
+
+- No alert sound, and no push alert to the waiter's or manager's device for unaccepted orders (FR-KIT-14). The flash on the KDS and the status on the waiter's order are in.
+- The floor plan doesn't show kitchen status yet (FR-KIT-13).
+- Held courses / WAITING (FR-KIT-07) wait for course firing. All courses fire at once today.
+- Station printer modes (FR-KIT-10) come with M7 printing.
+- The kitchen performance report is Phase 2. Accept, ready, done and served times are stored.
+
 ## RET1: Returns, PIN for every void, new theme (2026-12-09)
 
 Owner request (`docs/plans/RET1.md`).

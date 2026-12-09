@@ -11,7 +11,8 @@ export const CSRF_HEADER = "x-csrf-token";
 export const APPROVAL_HEADER = "x-approval-token";
 
 const uuid = z.uuid();
-export const pinSchema = z.string().regex(/^\d{4,6}$/, "A PIN is 4 to 6 digits");
+/** FR-USR-01: exactly 4 digits (owner 2026-12-10; the URS allows 4–6). */
+export const pinSchema = z.string().regex(/^\d{4}$/, "A PIN is 4 digits");
 
 export const deviceKinds = ["terminal", "tablet", "kds", "phone"] as const;
 export type DeviceKind = (typeof deviceKinds)[number];

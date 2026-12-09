@@ -6,7 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@pos/ui/c
 import { Search } from "lucide-react";
 import { useState } from "react";
 import { hhmm, rs } from "@/lib/format";
-import { TYPE_LABEL } from "./model";
+import { KITCHEN_BADGE, KITCHEN_LABEL, TYPE_LABEL } from "./model";
 
 type Filter = "all" | OrderType;
 
@@ -86,8 +86,17 @@ export function OpenOrdersDialog({
                   <span className="truncate text-base font-bold">{o.label}</span>
                   <span className="shrink-0 font-bold tabular-nums">Rs. {rs(o.totalMinor)}</span>
                 </span>
-                <span className="text-muted-foreground text-sm">
-                  Order {o.number} · since {hhmm(o.openedAt)}
+                <span className="flex items-center justify-between gap-2">
+                  <span className="text-muted-foreground text-sm">
+                    Order {o.number} · since {hhmm(o.openedAt)}
+                  </span>
+                  {o.kitchen && (
+                    <span
+                      className={`shrink-0 rounded px-1.5 py-0.5 text-xs font-semibold ${KITCHEN_BADGE[o.kitchen]}`}
+                    >
+                      {KITCHEN_LABEL[o.kitchen]}
+                    </span>
+                  )}
                 </span>
               </button>
             </li>

@@ -23,6 +23,20 @@ const STATUS_CLASS: Record<PosTable["status"], string> = {
   bill_printed: "border-brand bg-brand text-primary-foreground",
 };
 
+/** The kitchen's status on a busy table (M6, owner 2026-12-10). */
+const FLOOR_KITCHEN_LABEL: Record<"new" | "cooking" | "ready" | "served", string> = {
+  new: "Waiting",
+  cooking: "Cooking",
+  ready: "Ready",
+  served: "Served",
+};
+const KITCHEN_CHIP: Record<"new" | "cooking" | "ready" | "served", string> = {
+  new: "bg-white text-black",
+  cooking: "bg-amber-400 text-black",
+  ready: "animate-pulse bg-emerald-500 text-white",
+  served: "bg-black/25 text-current",
+};
+
 /** Chairs around a tabletop, in a 100 × 64 box (owner 2026-12-09: a cleaner, drawn floor). */
 function TableDrawing({ shape, seats }: { shape: PosTable["shape"]; seats: number }) {
   const n = Math.max(1, Math.min(seats, 12));
@@ -155,17 +169,19 @@ export function FloorPlan({
     const picked = chosen.some((x) => x.id === t.id);
     // The order's own tables read as taken even while the cached floor still says free.
     const status = own && t.status === "free" ? "occupied" : t.status;
+    // M6 (owner 2026-12-10): ready food wins over the rest of the order's status.
+    const kitchen = t.order?.kitchenReady.length ? "ready" : (t.order?.kitchen ?? null);
     return (
       <button
         key={t.id}
         type="button"
         disabled={own}
         aria-pressed={mode.kind === "merge" ? picked : undefined}
-        aria-label={`Table ${t.name}, ${own ? "This order" : STATUS_LABEL[t.status]}${t.linkedTo ? `, joined to ${t.linkedTo}` : ""}${t.order ? `, Rs. ${rs(t.order.totalMinor)}` : ""}`}
+        aria-label={`Table ${t.name}, ${own ? "This order" : STATUS_LABEL[t.status]}${kitchen ? `, ${FLOOR_KITCHEN_LABEL[kitchen]}` : ""}${t.linkedTo ? `, joined to ${t.linkedTo}` : ""}${t.order ? `, Rs. ${rs(t.order.totalMinor)}` : ""}`}
         onClick={() => tap(t)}
         className={`flex h-44 flex-col rounded-2xl border-2 p-3 text-left shadow-sm transition hover:shadow-md active:scale-[0.97] disabled:opacity-70 ${STATUS_CLASS[status]} ${
           picked ? "ring-brand ring-4 ring-offset-2" : ""
-        } ${own ? "outline-brand outline-2 outline-offset-2 outline-dashed" : ""}`}
+        } ${kitchen === "ready" && !picked ? "ring-4 ring-emerald-500 ring-offset-2" : ""} ${own ? "outline-brand outline-2 outline-offset-2 outline-dashed" : ""}`}
       >
         <span className="flex items-start justify-between gap-2">
           <span className="text-2xl leading-none font-bold">{t.name}</span>
@@ -187,9 +203,19 @@ export function FloorPlan({
         ) : t.order ? (
           <span className="flex flex-col">
             <span className="text-base font-bold tabular-nums">Rs. {rs(t.order.totalMinor)}</span>
-            <span className="truncate text-xs opacity-80">
-              {t.order.guests ? `${t.order.guests} guests` : ""}
-              {t.order.waiterName ? ` · ${t.order.waiterName.split(" ")[0]}` : ""}
+            <span className="flex items-center justify-between gap-1">
+              <span className="truncate text-xs opacity-80">
+                {t.order.guests ? `${t.order.guests} guests` : ""}
+                {t.order.waiterName ? ` · ${t.order.waiterName.split(" ")[0]}` : ""}
+              </span>
+              {kitchen && (
+                <span
+                  data-testid="table-kitchen"
+                  className={`shrink-0 rounded px-1.5 py-0.5 text-xs font-bold ${KITCHEN_CHIP[kitchen]}`}
+                >
+                  {FLOOR_KITCHEN_LABEL[kitchen]}
+                </span>
+              )}
             </span>
           </span>
         ) : (
@@ -260,6 +286,10 @@ export function FloorPlan({
               {STATUS_LABEL[st]}
             </span>
           ))}
+          <span className="flex items-center gap-1.5">
+            <span className="inline-block size-4 rounded-md bg-emerald-500" />
+            Food ready
+          </span>
           {mode.kind === "merge" && (
             <Button
               size="touch"

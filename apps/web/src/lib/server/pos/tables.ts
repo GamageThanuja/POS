@@ -1,5 +1,6 @@
 import "server-only";
 import type { OrderType, PosArea, PosTable } from "@pos/contracts/pos";
+import { kitchenOf } from "../kds/kds";
 import type { Transaction } from "@pos/db";
 import { sql } from "drizzle-orm";
 import { writeAudit } from "../audit";
@@ -76,6 +77,7 @@ export async function loadFloor(tx: Transaction, outletId: string): Promise<PosA
       });
   const totalsById = await totalsOf(tx, outletId, [...running.values()]);
   const totals = new Map([...totalsById].map(([id, t]) => [id, t.totalMinor.toString()]));
+  const kitchen = (await kitchenOf(tx, [...running.keys()])).views;
 
   const areas: PosArea[] = [];
   for (const r of rows) {
@@ -104,6 +106,8 @@ export async function loadFloor(tx: Transaction, outletId: string): Promise<PosA
               waiterId: r.waiter_id,
               waiterName: r.waiter_name,
               openedAt: new Date(r.opened_at!).toISOString(),
+              kitchen: kitchen.get(r.current_order_id)?.status ?? null,
+              kitchenReady: kitchen.get(r.current_order_id)?.ready ?? [],
             }
           : null,
       linkedTo: r.primary_table,

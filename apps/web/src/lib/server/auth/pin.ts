@@ -194,7 +194,7 @@ export async function checkPin(
   if (candidate) {
     ok = await verifyPin(candidate.pin_hash, pin);
   } else {
-    dummyHash ??= hashPin("000000");
+    dummyHash ??= hashPin("0000");
     await verifyPin(await dummyHash, pin); // result ignored: timing only
   }
   // A wrong PIN and a refused match get the same answer (no "whose PIN" oracle).

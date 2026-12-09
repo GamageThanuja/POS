@@ -89,6 +89,11 @@ test("dine-in: add-ons, send to the kitchen, add a round, then pay by card and c
   await sendAndReopen(page, 1);
   await expect(order(page).getByText("Round 1 · sent")).toBeVisible();
 
+  // Another stall on the same bill (owner 2026-12-10): pick it in the header.
+  await page.getByRole("button", { name: /^Stall: / }).click();
+  await page.getByRole("option", { name: "Juice bar" }).click();
+  await expect(page.getByRole("button", { name: "Stall: Juice bar" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Mains", exact: true })).toBeHidden();
   await page.getByRole("button", { name: "Drinks", exact: true }).click();
   await tapItem(page, "King Coconut");
   await sendAndReopen(page, 1);
@@ -276,7 +281,7 @@ test("floor plan: seat a free table, send, then transfer the order to another ta
   }).toPass();
   await tabs.nth(toArea).click();
   await expect(
-    page.getByRole("button", { name: new RegExp(`^${to}, Occupied, Rs\\. `) }),
+    page.getByRole("button", { name: new RegExp(`^${to}, Occupied, (?:\\w+, )?Rs\\. `) }),
   ).toBeVisible();
   await page.keyboard.press("Escape");
 

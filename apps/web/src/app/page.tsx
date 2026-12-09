@@ -12,6 +12,8 @@ export const metadata = { title: "POS" };
 export default async function Home() {
   const session = await pageSession();
   if (!session) redirect("/login");
+  // The kitchen works on the kitchen display (W9, docs/plans/M6.md).
+  if (session.user.role === "kitchen") redirect("/kds");
   return (
     <SessionProvider initial={toSessionInfo(session)}>
       <PosScreen realtimeUrl={serverEnv().REALTIME_PUBLIC_URL ?? null} />

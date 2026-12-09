@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { OrderKitchenStatus, OrderKitchenView } from "./kds";
 
 /**
  * POS order and payment contracts (docs/plans/POS1.md; URS §6, §9, §11).
@@ -57,6 +58,8 @@ export interface MenuCategory {
   id: string;
   name: string;
   colour: string | null;
+  /** The stall (station) whose menu this is (owner 2026-12-10). */
+  stationId: string | null;
 }
 export interface PaymentMethodInfo {
   id: string;
@@ -96,7 +99,7 @@ export interface PosMenu {
   refundReasons: string[];
   /** Combo choice groups by combo item id (FR-ORD-05). */
   combos: Record<string, ComboGroupInfo[]>;
-  /** For open items (FR-ORD-23). */
+  /** Stalls (owner 2026-12-10): the POS filters the menu by them; open items pick one (FR-ORD-23). */
   stations: { id: string; name: string }[];
   taxGroups: { id: string; name: string }[];
   /** FR-PRM-01: lists that can be picked on an order. */
@@ -125,6 +128,10 @@ export interface PosTable {
     waiterId: string | null;
     waiterName: string | null;
     openedAt: string;
+    /** FR-KIT-13: Waiting, Cooking, Ready or Served, shown on the table (M6). */
+    kitchen: OrderKitchenStatus | null;
+    /** Stations with food ready to go out (Finish pressed, not yet Served). */
+    kitchenReady: string[];
   } | null;
   /** Joined to another table's order (FR-TBL-09): that table's name. */
   linkedTo: string | null;
@@ -351,6 +358,8 @@ export interface OrderLineView {
   lineDiscountMinor: string;
   seat: number | null;
   courseName: string | null;
+  /** FR-KIT-15: the station rejected this line, with its reason; void it with the manager PIN. */
+  kitchenRejected: string | null;
 }
 
 export interface TotalsView {
@@ -389,6 +398,8 @@ export interface OrderView {
   preBillPrinted: boolean;
   /** FR-BIL-02, -03: the parts of a split bill, each paid on its own. */
   splits: SplitPartView[];
+  /** FR-KIT-13: what the kitchen and bar are doing with it (docs/plans/M6.md). */
+  kitchen: OrderKitchenView;
 }
 
 export interface SplitPartView {
@@ -408,6 +419,10 @@ export interface OpenOrderSummary {
   totalMinor: string;
   openedAt: string;
   version: number;
+  /** FR-KIT-13: New (not accepted), Cooking, Ready or Served, for the Open orders badge. */
+  kitchen: OrderKitchenStatus | null;
+  /** Stations with food ready to go out; the POS repeats a toast every minute (owner 2026-12-10). */
+  kitchenReady: string[];
 }
 
 export interface ReceiptView {

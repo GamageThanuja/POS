@@ -42,7 +42,7 @@ async function choosePin(
   outletIds: readonly string[] = [ctx.outletId],
 ): Promise<string> {
   if (requested !== undefined) {
-    if (!isValidPin(requested)) throw new CliError("A PIN must be 4 to 6 digits");
+    if (!isValidPin(requested)) throw new CliError("A PIN must be 4 digits");
     if (await pinTaken(tx, ctx, requested, exceptUser, outletIds))
       throw new CliError("That PIN is already used at this outlet");
     return requested;

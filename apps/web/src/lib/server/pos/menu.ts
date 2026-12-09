@@ -24,8 +24,13 @@ export async function loadMenu(tx: Transaction, outletId: string): Promise<PosMe
   const [outlet] = await tx.execute<{ id: string; name: string }>(
     sql`select id, name from outlets where id = ${outletId}`,
   );
-  const categories = await tx.execute<{ id: string; name: string; colour: string | null }>(sql`
-    select id, name, colour from menu_categories
+  const categories = await tx.execute<{
+    id: string;
+    name: string;
+    colour: string | null;
+    default_station_id: string | null;
+  }>(sql`
+    select id, name, colour, default_station_id from menu_categories
     where outlet_id = ${outletId} and archived_at is null
     order by sort, name`);
 
@@ -95,7 +100,7 @@ export async function loadMenu(tx: Transaction, outletId: string): Promise<PosMe
     // Only categories with something to order.
     categories: categories
       .filter((c) => items.some((i) => i.category_id === c.id))
-      .map((c) => ({ id: c.id, name: c.name, colour: c.colour })),
+      .map((c) => ({ id: c.id, name: c.name, colour: c.colour, stationId: c.default_station_id })),
     items: items.map((i): MenuItem => ({
       id: i.id,
       categoryId: i.category_id,

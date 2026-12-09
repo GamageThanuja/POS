@@ -101,7 +101,7 @@ describe.skipIf(!adminUrl)("pnpm cli (integration)", () => {
             Name: "Chicken Kottu",
             Category: "Rice & Kottu",
             Price: "1200.00",
-            Station: "Kitchen",
+            Station: "Food stall",
           }),
         ]);
       }
@@ -120,11 +120,11 @@ describe.skipIf(!adminUrl)("pnpm cli (integration)", () => {
           "w16.csv",
           [
             "Code,Name,Category,Price,Station,Add-on groups",
-            'KT06,Dolphin Kottu,Rice & Kottu,"1,750.00",Kitchen,"Size, Extras"',
-            'KT01,Chicken Kottu,Rice & Kottu,"1,250.00",Kitchen,',
-            "DS07,Caramel Pudding,Desert,550.00,Kitchen,",
+            'KT06,Dolphin Kottu,Rice & Kottu,"1,750.00",Food stall,"Size, Extras"',
+            'KT01,Chicken Kottu,Rice & Kottu,"1,250.00",Food stall,',
+            "DS07,Caramel Pudding,Desert,550.00,Food stall,",
             "BR20,Arrack Sour,Bar,,Bar,",
-            "SB01,Brunch Plate,Brunch,900.00,Kitchen,",
+            "SB01,Brunch Plate,Brunch,900.00,Food stall,",
           ].join("\n"),
         ),
       );
@@ -173,7 +173,7 @@ describe.skipIf(!adminUrl)("pnpm cli (integration)", () => {
       const rows = await readRows(
         csv(
           "one.csv",
-          "Code,Name,Category,Price,Station\nKT01,Chicken Kottu,Rice & Kottu,1250,Kitchen\n",
+          "Code,Name,Category,Price,Station\nKT01,Chicken Kottu,Rice & Kottu,1250,Food stall\n",
         ),
       );
       const plan = await applyImport(ctx, manager, rows, { ...options, deactivateMissing: true });
@@ -223,11 +223,15 @@ describe.skipIf(!adminUrl)("pnpm cli (integration)", () => {
         addUser(ctx, manager, { name: "Z", role: "waiter", pin: "4444" }),
       ).rejects.toThrow(/already used/);
       await expect(addUser(ctx, manager, { name: "Z", role: "waiter", pin: "12" })).rejects.toThrow(
-        /4 to 6/,
+        /4 digits/,
       );
+      // Owner 2026-12-10: exactly 4 digits.
+      await expect(
+        addUser(ctx, manager, { name: "Six", role: "kitchen", pin: "123456" }),
+      ).rejects.toThrow(/4 digits/);
       expect(
-        (await addUser(ctx, manager, { name: "Six", role: "kitchen", pin: "123456" })).pin,
-      ).toBe("123456");
+        (await addUser(ctx, manager, { name: "Four", role: "kitchen", pin: "7391" })).pin,
+      ).toBe("7391");
     });
 
     it("managers cannot take over owner or manager accounts (review M1 #2)", async () => {

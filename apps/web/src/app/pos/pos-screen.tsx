@@ -16,6 +16,7 @@ import { discountPercent } from "@pos/core/order";
 import { Button } from "@pos/ui/components/button";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  BellRing,
   Bike,
   ChefHat,
   CircleAlert,
@@ -35,8 +36,9 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ApprovalCancelled, useApproval } from "@/components/approval";
-import { OnlinePill } from "@/components/online-pill";
 import { useSession } from "@/components/session-provider";
+import { StallSelect } from "@/components/stall-select";
+import { UserStatus } from "@/components/user-status";
 import { api, ApiClientError } from "@/lib/api-client";
 import { hhmm, rs } from "@/lib/format";
 import { AddonDialog } from "./addon-dialog";
@@ -51,6 +53,8 @@ import {
   discountLabel,
   missingDetails,
   previewTotals,
+  KITCHEN_BADGE,
+  KITCHEN_LABEL,
   TYPE_LABEL,
   unitPriceFor,
   type DraftLine,
@@ -107,6 +111,8 @@ const ownTableIds = (o: OrderView) => [
   ...o.linkedTables.map((t) => t.id),
 ];
 
+const STALL_KEY = "pos.stall";
+
 /**
  * W5 · Order screen, simplified (docs/plans/POS1.md): tap items, send to the
  * kitchen, pay. Waiters send; cashiers, managers and owners also take payment.
@@ -132,6 +138,8 @@ export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
     queryKey: ["order", orderId],
     queryFn: () => api<OrderView>(`/api/orders/${orderId}`),
     enabled: orderId !== null,
+    // Pay opens when the kitchen finishes (realtime, or this poll as the fallback).
+    refetchInterval: (q) => (q.state.data?.kitchen.preparing ? 10_000 : false),
   });
   const order = orderId ? (orderQ.data ?? null) : null;
 
@@ -140,6 +148,16 @@ export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
   const [selected, setSelected] = useState<string | null>(null);
   const [selectedSent, setSelectedSent] = useState<string | null>(null);
   const [category, setCategory] = useState<string | null>(null);
+  // Owner 2026-12-10: stalls (food, ice cream, juice…) each have their own menu.
+  // The device works one stall at a time, picked in the header and remembered.
+  const [stall, setStall] = useState<string | null>(null);
+  useEffect(() => setStall(localStorage.getItem(STALL_KEY)), []);
+  const chooseStall = (id: string) => {
+    localStorage.setItem(STALL_KEY, id);
+    setStall(id);
+    setCategory(null);
+    setSearch("");
+  };
   const [search, setSearch] = useState("");
   const [modal, setModal] = useState<Modal>(null);
   // The floor is only fetched (and kept live) while a screen shows it.
@@ -155,6 +173,31 @@ export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
     const t = setTimeout(() => setNotice(null), notice.kind === "ok" ? 3000 : 5000);
     return () => clearTimeout(t);
   }, [notice]);
+  // Owner 2026-12-10: a dine-in order the kitchen finished shows a toast now and
+  // again every minute until the kitchen marks it served.
+  const readyKey = (ordersQ.data?.orders ?? [])
+    .filter((o) => o.type === "dine_in" && o.kitchenReady.length > 0)
+    .map((o) => o.id)
+    .join(",");
+  const [readyShown, setReadyShown] = useState(false);
+  const seenReady = useRef<string[]>([]);
+  useEffect(() => {
+    const ids = readyKey ? readyKey.split(",") : [];
+    const fresh = ids.some((id) => !seenReady.current.includes(id));
+    seenReady.current = ids;
+    if (ids.length === 0) {
+      setReadyShown(false);
+      return;
+    }
+    if (fresh) setReadyShown(true);
+    const every = setInterval(() => setReadyShown(true), 60_000);
+    return () => clearInterval(every);
+  }, [readyKey]);
+  useEffect(() => {
+    if (!readyShown) return;
+    const t = setTimeout(() => setReadyShown(false), 10_000);
+    return () => clearTimeout(t);
+  }, [readyShown]);
   const [busy, setBusy] = useState(false);
   const [flash, setFlash] = useState<string | null>(null);
   // One server order per new-order attempt: a retried Send never opens two (rule 8).
@@ -166,19 +209,6 @@ export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
     () => (menu ? previewTotals(menu, ctx, order, drafts) : null),
     [menu, ctx, order, drafts],
   );
-
-  if (session.user.role === "kitchen") {
-    return (
-      <Shell onLock={() => void lock("manual")}>
-        <main className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
-          <h1 className="text-3xl font-bold">Hello, {session.user.name.split(" ")[0]}</h1>
-          <p className="text-muted-foreground text-lg">
-            The kitchen screen comes in a later update. There is nothing to do here yet.
-          </p>
-        </main>
-      </Shell>
-    );
-  }
 
   if (menuQ.isError) {
     return (
@@ -202,6 +232,9 @@ export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
     );
   }
 
+  const readyOrders = (ordersQ.data?.orders ?? []).filter(
+    (o) => o.type === "dine_in" && o.kitchenReady.length > 0,
+  );
   const fail = (e: unknown) => {
     if (e instanceof ApprovalCancelled) return;
     setNotice({ kind: "error", text: e instanceof Error ? e.message : "Something went wrong" });
@@ -430,7 +463,9 @@ export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
   };
 
   /** Owner 2026-12-09: Pay is for an opened, fully sent order; new items go to the kitchen first. */
-  const canPayNow = order !== null && drafts.length === 0 && totals.totalMinor > 0n;
+  // Owner 2026-12-10: and only once the kitchen has finished it (the server checks too).
+  const preparing = order?.kitchen.preparing ?? false;
+  const canPayNow = order !== null && drafts.length === 0 && totals.totalMinor > 0n && !preparing;
   const onPay = () => {
     if (!order || !canPayNow) return;
     const part = order.splits.find((p) => p.status === "open");
@@ -743,10 +778,20 @@ export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
   // ── Layout ───────────────────────────────────────────────────────────────
 
   const q = search.trim().toLowerCase();
+  const stalls = menu.stations.filter((st) => menu.categories.some((c) => c.stationId === st.id));
+  // One stall at a time; a single-stall outlet just shows its whole menu.
+  const currentStall =
+    stalls.length > 1 ? (stalls.find((st) => st.id === stall) ?? stalls[0]!).id : null;
+  const shownCategories = currentStall
+    ? menu.categories.filter((c) => c.stationId === currentStall)
+    : menu.categories;
+  const currentCategory =
+    category && shownCategories.some((c) => c.id === category) ? category : shownCategories[0]?.id;
   const visible = menu.items.filter((i) =>
     q
-      ? i.name.toLowerCase().includes(q) || i.code.toLowerCase() === q
-      : (category ?? menu.categories[0]?.id) === i.categoryId,
+      ? shownCategories.some((c) => c.id === i.categoryId) &&
+        (i.name.toLowerCase().includes(q) || i.code.toLowerCase() === q)
+      : currentCategory === i.categoryId,
   );
   // Voided items leave the cart (owner 2026-12-09); they stay on the server for audit and the Z.
   const sentLines = (order?.lines ?? []).filter((l) => l.status !== "voided");
@@ -773,6 +818,11 @@ export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
   return (
     <Shell
       onLock={() => void lock("manual")}
+      right={
+        stalls.length > 1 && (
+          <StallSelect stalls={stalls} value={currentStall} onChange={chooseStall} />
+        )
+      }
       left={
         <>
           <Button size="touch" variant="secondary" onClick={startNew} disabled={busy}>
@@ -804,6 +854,26 @@ export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
                   ? `Order ${order.number} · ${TYPE_LABEL[order.type]}${order.guests ? ` · ${order.guests} guests` : ""} · since ${hhmm(order.openedAt)}`
                   : `New order · ${TYPE_LABEL[ctx.type]}`}
               </p>
+              {order && order.kitchen.stations.length > 0 && (
+                <p className="mt-1 flex flex-wrap gap-1" data-testid="kitchen-status">
+                  {order.kitchen.stations.map((k, i) => {
+                    const status = k.status === "completed" ? "served" : k.status;
+                    const by =
+                      k.status === "cooking" && k.acceptedAt && k.estimateMin
+                        ? ` · ready by ${hhmm(new Date(Date.parse(k.acceptedAt) + k.estimateMin * 60_000).toISOString())}`
+                        : "";
+                    return (
+                      <span
+                        key={i}
+                        className={`rounded px-1.5 py-0.5 text-xs font-semibold ${KITCHEN_BADGE[status]}`}
+                      >
+                        {k.station}: {KITCHEN_LABEL[status]}
+                        {by}
+                      </span>
+                    );
+                  })}
+                </p>
+              )}
             </div>
             {order?.type === "delivery" && (
               <p className="text-muted-foreground w-full text-sm">
@@ -873,6 +943,11 @@ export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
                             {l.note && (
                               <span className="block text-sm text-amber-800 dark:text-amber-300">
                                 {l.note}
+                              </span>
+                            )}
+                            {l.kitchenRejected && !voided && (
+                              <span className="text-destructive block text-sm font-semibold">
+                                Kitchen: {l.kitchenRejected} · void it
                               </span>
                             )}
                             {l.discount && !voided && (
@@ -1164,8 +1239,8 @@ export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
           aria-label="Menu categories"
           className="bg-muted/40 flex gap-2 overflow-x-auto border-r p-3 lg:flex-col lg:overflow-y-auto"
         >
-          {menu.categories.map((c) => {
-            const on = !q && (category ?? menu.categories[0]?.id) === c.id;
+          {shownCategories.map((c) => {
+            const on = !q && currentCategory === c.id;
             return (
               <button
                 key={c.id}
@@ -1257,17 +1332,59 @@ export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
                   size="touch"
                   className="bg-busy text-busy-foreground hover:bg-busy/85 h-[7.75rem] text-2xl"
                   disabled={busy || !canPayNow}
-                  title={canPayNow ? undefined : "Send the order first, then open it to pay"}
+                  title={
+                    canPayNow
+                      ? undefined
+                      : preparing
+                        ? "The kitchen is still preparing this order"
+                        : "Send the order first, then open it to pay"
+                  }
                   onClick={onPay}
                 >
                   <Wallet className="size-7" aria-hidden="true" />
-                  Pay
+                  <span className="flex flex-col items-start leading-tight">
+                    Pay
+                    {preparing && drafts.length === 0 && (
+                      <span data-testid="pay-waiting" className="text-sm font-semibold">
+                        Kitchen still preparing
+                      </span>
+                    )}
+                  </span>
                 </Button>
               )}
             </div>
           </div>
         </section>
       </div>
+
+      {readyShown && readyOrders.length > 0 && (
+        <div className="fixed top-20 left-1/2 z-50 w-[min(26rem,calc(100vw-2rem))] -translate-x-1/2">
+          <button
+            type="button"
+            data-testid="ready-toast"
+            onClick={() => {
+              setReadyShown(false);
+              if (readyOrders.length === 1) openOrder(readyOrders[0]!.id);
+              else setModal({ kind: "floor", mode: { kind: "open" } });
+            }}
+            className="toast-in flex min-h-20 w-full items-center gap-3 rounded-xl bg-emerald-600 px-4 py-4 text-left text-white shadow-lg ring-4 ring-emerald-300"
+          >
+            <BellRing className="size-7 shrink-0 animate-bounce" aria-hidden="true" />
+            <span className="min-w-0 flex-1" role="alert">
+              <span className="block text-lg leading-snug font-bold">
+                {readyOrders.length === 1
+                  ? `${readyOrders[0]!.label} is ready`
+                  : `${readyOrders.length} tables are ready`}
+              </span>
+              <span className="block truncate text-sm opacity-90">
+                {readyOrders.length === 1
+                  ? `Order ${readyOrders[0]!.number} · ${readyOrders[0]!.kitchenReady.join(" & ")} · serve it now`
+                  : readyOrders.map((o) => o.label.replace(/^Table /, "T")).join(", ")}
+              </span>
+            </span>
+          </button>
+        </div>
+      )}
 
       {/* Toasts (owner 2026-12-09): top right, over the screen, never moving the layout.
           No close button: they fade on their own (ok 3 s, errors 5 s) and taps go through them. */}
@@ -1585,20 +1702,22 @@ function LinePrice({
 function Shell({
   children,
   left,
+  right,
   onLock,
 }: {
   children: React.ReactNode;
   left?: React.ReactNode;
+  right?: React.ReactNode;
   onLock: () => void;
 }) {
-  const { session } = useSession();
   return (
     <div className="flex h-dvh flex-col">
-      <header className="border-brand bg-ink text-ink-foreground flex min-h-16 flex-wrap items-center justify-between gap-3 border-b-4 px-4 py-2">
+      {/* Owner 2026-12-10: actions left, who and whether online in the middle, stall, theme and log out right. */}
+      <header className="border-brand bg-ink text-ink-foreground grid min-h-16 grid-cols-[1fr_auto_1fr] items-center gap-3 border-b-4 px-4 py-2">
         <div className="flex flex-wrap items-center gap-3">{left}</div>
-        <div className="flex items-center gap-3">
-          <OnlinePill />
-          <strong className="text-base">{session.user.name}</strong>
+        <UserStatus />
+        <div className="flex items-center justify-end gap-3">
+          {right}
           <ThemeToggle />
           <Button size="touch" variant="secondary" onClick={onLock}>
             <LogOut aria-hidden="true" /> Log out

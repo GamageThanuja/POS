@@ -11,7 +11,7 @@ import { POST as linesRoute } from "@/app/api/orders/[id]/lines/route";
 import { POST as voidLineRoute } from "@/app/api/orders/[id]/void-line/route";
 import { POST as voidRoute } from "@/app/api/orders/[id]/void/route";
 import { POST as payRoute } from "@/app/api/orders/[id]/pay/route";
-import { freshLimits, TestClient } from "../../../../test/client";
+import { freshLimits, TestClient, finishKitchen } from "../../../../test/client";
 import { inTenant } from "../tenant";
 
 /**
@@ -63,11 +63,13 @@ describe.skipIf(!enabled)("POS1 orders and payment (integration)", () => {
     c.call(createRoute, "/api/orders", { body: { clientId: newId(), ...body } });
   const get = (c: TestClient, id: string) =>
     c.call(getRoute, `/api/orders/${id}`, { params: { id } });
-  const pay = (c: TestClient, id: string, body: Record<string, unknown>) =>
-    c.call(payRoute, `/api/orders/${id}/pay`, {
+  const pay = async (c: TestClient, id: string, body: Record<string, unknown>) => {
+    await finishKitchen(SEED_TENANT_ID, id);
+    return c.call(payRoute, `/api/orders/${id}/pay`, {
       params: { id },
       body: { clientId: newId(), ...body },
     });
+  };
 
   beforeAll(async () => {
     freshLimits();
@@ -207,7 +209,8 @@ describe.skipIf(!enabled)("POS1 orders and payment (integration)", () => {
       join kitchen_ticket_lines tl on tl.ticket_id = t.id
       where t.order_id = ${r.json.id} group by s.code, t.kind, t.created_at order by t.created_at, s.code`);
     expect(tickets).toEqual([
-      { station: "BAR", kind: "new", n: 1 },
+      // King Coconut goes to the Juice bar stall (owner 2026-12-10).
+      { station: "JUICE", kind: "new", n: 1 },
       { station: "KITCHEN", kind: "new", n: 1 },
       { station: "KITCHEN", kind: "addon", n: 1 },
     ]);
@@ -308,6 +311,7 @@ describe.skipIf(!enabled)("POS1 orders and payment (integration)", () => {
       version: r1.json.version,
       tenders: [{ methodId: cash(), amountMinor: "200000" }],
     };
+    await finishKitchen(SEED_TENANT_ID, a.json.id);
     const p1 = await cashier.call(payRoute, "", { params: { id: a.json.id }, body: payBody });
     const p2 = await cashier.call(payRoute, "", { params: { id: a.json.id }, body: payBody });
     expect(p1.status).toBe(201);

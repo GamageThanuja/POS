@@ -152,3 +152,17 @@ export function contextFromOrder(o: OrderView): OrderContext {
     ...(o.customerName ? { customerName: o.customerName } : {}),
   };
 }
+
+/** FR-KIT-13: the kitchen status a waiter sees (docs/plans/M6.md). */
+export const KITCHEN_LABEL: Record<"new" | "cooking" | "ready" | "served", string> = {
+  new: "Waiting for kitchen",
+  cooking: "Cooking",
+  ready: "Ready to serve",
+  served: "Served",
+};
+export const KITCHEN_BADGE: Record<"new" | "cooking" | "ready" | "served", string> = {
+  new: "bg-muted text-muted-foreground",
+  cooking: "bg-amber-200 text-black",
+  ready: "bg-emerald-600 text-white",
+  served: "bg-secondary text-secondary-foreground",
+};

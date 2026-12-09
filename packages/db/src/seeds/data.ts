@@ -24,10 +24,17 @@ export const registers = [
   { code: "C2", name: "Counter 2", billPrefix: "B" },
 ];
 
+/**
+ * Stalls (owner 2026-12-10): one cashier sells from every stall on one bill;
+ * each stall is a station with its own menu (its categories) and its own
+ * kitchen screen, and sales report per stall. Codes stay stable for printers.
+ */
 export const stations = [
-  { code: "KITCHEN", name: "Kitchen", ticketLabel: "KOT", autoAccept: false, sort: 1 },
+  { code: "KITCHEN", name: "Food stall", ticketLabel: "KOT", autoAccept: false, sort: 1 },
+  { code: "ICE", name: "Ice cream stall", ticketLabel: "ICE CREAM", autoAccept: false, sort: 2 },
+  { code: "JUICE", name: "Juice bar", ticketLabel: "JUICE", autoAccept: false, sort: 3 },
   // FR-KIT-14: "a station can be set to accept automatically (for example the bar)".
-  { code: "BAR", name: "Bar", ticketLabel: "BOT", autoAccept: true, sort: 2 },
+  { code: "BAR", name: "Bar", ticketLabel: "BOT", autoAccept: true, sort: 4 },
 ];
 
 export const roles = [
@@ -206,12 +213,28 @@ export const categories = [
   {
     name: "Drinks",
     sort: 8,
-    station: "BAR",
+    station: "JUICE",
     course: "drinks",
     reportGroup: "Beverages",
     colour: "#0891b2",
   },
   { name: "Bar", sort: 9, station: "BAR", course: "drinks", reportGroup: "Bar", colour: "#2563eb" },
+  {
+    name: "Smoothies",
+    sort: 10,
+    station: "JUICE",
+    course: "drinks",
+    reportGroup: "Beverages",
+    colour: "#16a34a",
+  },
+  {
+    name: "Ice cream",
+    sort: 11,
+    station: "ICE",
+    course: "dessert",
+    reportGroup: "Ice cream",
+    colour: "#f472b6",
+  },
 ] as const;
 
 export const addonGroups = [
@@ -274,6 +297,18 @@ export const addonGroups = [
     ],
   },
   {
+    code: "TOPPING",
+    name: "Toppings",
+    required: false,
+    min: 0,
+    max: 3,
+    options: [
+      { name: "Chocolate sauce", priceRs: 100 },
+      { name: "Cashew nuts", priceRs: 150 },
+      { name: "Sprinkles", priceRs: 50 },
+    ],
+  },
+  {
     code: "MIXER",
     name: "Mixer",
     required: false,
@@ -304,7 +339,7 @@ export interface SeedItem {
   combo?: boolean;
 }
 
-/** 66 items. Prices follow the wireframes where they show one (W5, W6, W9, W16, P1). */
+/** 75 items. Prices follow the wireframes where they show one (W5, W6, W9, W16, P1). */
 export const items: SeedItem[] = [
   // Starters
   {
@@ -480,6 +515,47 @@ export const items: SeedItem[] = [
   { code: "JC08", name: "Coca-Cola 330ml", category: "Drinks", priceRs: 300 },
   { code: "JC09", name: "Mineral Water 1L", category: "Drinks", priceRs: 200, taxGroup: "EXEMPT" },
   { code: "JC10", name: "Faluda", category: "Drinks", priceRs: 650 },
+  // Juice bar smoothies (owner 2026-12-10)
+  { code: "SM01", name: "Mango Smoothie", category: "Smoothies", priceRs: 600, addons: ["ICE"] },
+  { code: "SM02", name: "Avocado Smoothie", category: "Smoothies", priceRs: 650 },
+  { code: "SM03", name: "Banana Milkshake", category: "Smoothies", priceRs: 550, addons: ["ICE"] },
+  // Ice cream stall (owner 2026-12-10)
+  {
+    code: "IC01",
+    name: "Vanilla Cone",
+    category: "Ice cream",
+    priceRs: 300,
+    addons: ["TOPPING"],
+  },
+  {
+    code: "IC02",
+    name: "Chocolate Cone",
+    category: "Ice cream",
+    priceRs: 350,
+    addons: ["TOPPING"],
+  },
+  {
+    code: "IC03",
+    name: "Strawberry Cup",
+    category: "Ice cream",
+    priceRs: 350,
+    addons: ["TOPPING"],
+  },
+  {
+    code: "IC04",
+    name: "Waffle Cone (2 scoops)",
+    category: "Ice cream",
+    priceRs: 550,
+    addons: ["TOPPING"],
+  },
+  {
+    code: "IC05",
+    name: "Chocolate Sundae",
+    category: "Ice cream",
+    priceRs: 750,
+    addons: ["TOPPING"],
+  },
+  { code: "IC06", name: "Banana Split", category: "Ice cream", priceRs: 850 },
   // Bar
   { code: "BR01", name: "Lion Lager 625ml", category: "Bar", priceRs: 900, favourite: 4 },
   { code: "BR02", name: "Lion Stout 625ml", category: "Bar", priceRs: 1000 },

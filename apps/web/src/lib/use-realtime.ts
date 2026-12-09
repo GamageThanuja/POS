@@ -63,10 +63,11 @@ export function useRealtime(url: string | null) {
           touch(["orders"], ["tables"], ["order", e.entityId]);
           break;
         case "kds.ticket.updated":
-          touch(["kds"]);
+          // The KDS, and the kitchen status on orders and the floor plan (M6).
+          touch(["kds"], ["orders"], ["order"], ["tables"]);
           break;
         case "item.availability":
-          touch(["menu"]);
+          touch(["menu"], ["kds"]);
           break;
         default:
           break;

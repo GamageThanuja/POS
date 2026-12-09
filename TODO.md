@@ -5,6 +5,8 @@ Tick `[x]` when an item is done and tested. Each milestone ends with its **Defin
 
 ## Next steps
 
+- 2026-12-10 · Owner request **STALLS** done (`docs/plans/STALLS.md`): Food stall, Ice cream stall, Juice bar and Bar, each with its own menu and kitchen screen, sold on one bill. The kitchen screen has no toasts.
+- 2026-12-10 · Owner request **M6 kitchen display** done (`docs/plans/M6.md`): `/kds` per W9, kitchen staff land on it after the PIN; waiters see each station's status on the order and on Open orders. Gaps listed in the changelog (alert sound and push alerts to waiter/manager, floor-plan status, held courses / WAITING, printer mode). Waiting for owner review.
 - 2026-12-09 · Owner request **RET1** done (`docs/plans/RET1.md`): new theme, returns of paid bills, a manager PIN for every void and return. To confirm with the owner: the delivery charge goes back with the last return of a bill.
 - 2026-12-08 · Owner request **POS1** done: PIN-only start-up (no pairing, no clock in) and a working POS (order → send → pay → receipt). Plan: `docs/plans/POS1.md`. Waiting for owner review.
 - 2026-12-08 · Owner request **POS2** (`docs/plans/POS2.md`) in progress: slices A (discounts, price lists, open items, combos), B (pre-bill, split bills) and C (floor plan, transfer/merge/move/release, live updates over Socket.IO) are done. Next: slice D, the kitchen display.
@@ -13,6 +15,9 @@ Tick `[x]` when an item is done and tested. Each milestone ends with its **Defin
 
 ## Owner decisions
 
+- 2026-12-10: staff PINs are exactly 4 digits; an order is paid only once the kitchen has finished it (all order types).
+
+- 2026-12-10 · Stalls: one cashier and one bill across every stall, staff work any stall, one Z report and one journal with sales broken down per stall (no separate books). Kitchen screen: a three-column board (New → Cooking → Ready, with Finish) and no toasts. A dine-in order the kitchen finished shows a toast on every POS each minute until it is served, and the floor plan shows the kitchen status.
 - 2026-12-09 · Every void and every return needs a manager PIN, even for a logged-in manager or owner (who may confirm with their own PIN). Returns go back by any method, defaulting to how the bill was paid. Theme: #fafafa, #f7f7f7, #dddddd, #a2c3d3, #1e97cc.
 - 2026-12-07 · Seed tax: one exclusive "VAT 18% (replace with the real registered rate)". W5 fixture → 8,900.00 + SC 890.00 + VAT 1,762.20 = **11,552.00**; W11 fixture → card 5,000.00 + cash 6,855.00 → change **303.00**.
 - 2026-12-07 · Tax base = subtotal − discounts + service charge, per tax per bill, half-up to the cent. Rs. 1 total rounding is a separate line posted to a Rounding account.
@@ -100,11 +105,14 @@ Tick `[x]` when an item is done and tested. Each milestone ends with its **Defin
 
 ## M6 — Kitchen (URS §7; W9)
 
-- [ ] Station routing, one ticket/card per station (FR-KIT-01)
-- [ ] KDS tabs, cards, item totals, timers, ADD-ON/CANCEL cards, waiting courses (FR-KIT-02..-07)
-- [ ] Accept with estimate, reject line, unaccepted alert, auto-accept (FR-KIT-13..-15)
-- [ ] Sold-out from KDS, recall, prep times (FR-KIT-08, -09, -12); screen/printer modes (FR-KIT-10)
-- [ ] Waiter notifications
+- [x] Station routing, one ticket/card per station (FR-KIT-01)
+- [x] KDS tabs, cards, item totals, timers, ADD-ON/CANCEL/MOVED cards (FR-KIT-02..-06)
+- [ ] Held courses greyed as WAITING (FR-KIT-07; needs course firing)
+- [x] Accept with estimate, reject line, unaccepted flash, auto-accept (FR-KIT-13..-15)
+- [ ] Unaccepted alert to the waiter's and manager's devices (FR-KIT-14), acceptance on the floor plan (FR-KIT-13)
+- [x] Sold-out from KDS with undo, recall within 30 min (FR-KIT-08, -09); per-line done times stored (FR-KIT-12)
+- [ ] Screen/printer modes (FR-KIT-10; with M7 printing)
+- [x] Waiter sees each station's status, estimate and rejected lines on the order and Open orders
 
 ## M7 — Printing (URS §13; P1, P2)
 

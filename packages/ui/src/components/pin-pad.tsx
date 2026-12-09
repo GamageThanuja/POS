@@ -5,7 +5,7 @@ import { useEffect } from "react";
 import { cn } from "../lib/utils";
 
 /**
- * PIN keypad (W1 login, W6 manager approval, device pairing). 4–6 digits
+ * PIN keypad (W1 login, W6 manager approval, device pairing). 4 digits (owner 2026-12-10)
  * (FR-USR-01). Keys are ≥ 56 px touch targets; a physical keyboard works too.
  * The PIN itself is never rendered, only dots.
  */
@@ -28,7 +28,7 @@ export function PinPad({
   value,
   onChange,
   onSubmit,
-  maxLength = 6,
+  maxLength = 4,
   disabled = false,
   layout = "grid",
   captureKeyboard = false,
