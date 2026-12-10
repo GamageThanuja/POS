@@ -89,7 +89,7 @@ E2E specs (`apps/web/e2e`) use `helpers.ts`: device enrolment is rate-limited pe
 - **Background work:** `apps/worker` runs pg-boss jobs (notification outbox, timers, journal-posting retries). Request handlers enqueue and never call providers directly.
 - **Shared packages:** `@pos/contracts` holds the Zod wire schemas shared across apps and the print agent. `@pos/config` holds the env schema (`check:env`), the root `.env` loader, the pino logger with redaction, and shared tsconfig/ESLint.
 - **Seed:** `packages/db/src/seeds` loads the outlet "Beach Park" (dev PINs are in README). Tests rely on its fixed IDs (e.g. `SEED_TENANT_ID`) and on the wireframe fixtures: W5 totals in `packages/core/src/pricing/fixtures.ts`, W11 tender in `payment/tender.test.ts`.
-- **Infra:** Dockerfiles live in each app/package. Caddy and backup config are in `deploy/`. Never create a `docker/` directory: macOS is case-insensitive and the untracked `Docker/` folder would swallow it.
+- **Infra:** Dockerfiles live in each app/package. Caddy and backup config are in `deploy/`.
 
 ## Non-negotiable domain rules
 
