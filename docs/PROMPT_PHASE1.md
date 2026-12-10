@@ -18,7 +18,7 @@ The product specification is `docs/URS.md` (the User Requirements Specification)
 
 ## 1. Phase 1 scope
 
-### In scope (build all of it, fully working)
+ ### In scope (build all of it, fully working)
 
 | Area | URS sections | Wireframes |
 |---|---|---|

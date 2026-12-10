@@ -100,7 +100,12 @@ export async function loadKds(
     left join users wu on wu.id = coalesce(o.waiter_id, r.sent_by)
     left join users au on au.id = kt.accepted_by
     where kt.station_id = ${st.id} and kt.outlet_id = ${s.outletId}
-      and ((kt.status <> 'completed' and kt.created_at > now() - interval '24 hours')
+      and ((kt.status <> 'completed'
+            and (kt.created_at > now() - interval '24 hours'
+                 -- Older cards stay while their order is open: it can't be paid until they're done.
+                 or exists (select 1 from kitchen_ticket_lines x join order_lines y on y.id = x.order_line_id
+                            join orders z on z.id = y.order_id
+                            where x.ticket_id = kt.id and z.status in ('open', 'bill_printed'))))
            or kt.completed_at > now() - interval '12 hours')
     order by kt.created_at, kt.id`);
   const ids = tickets.map((t) => t.id);
@@ -453,6 +458,47 @@ export async function setSoldOut(
   });
 }
 
+type OrderTicket = {
+  order_id: string;
+  kind: KdsCard["kind"];
+  status: TicketStatus;
+  station: string;
+  estimate_min: number | null;
+  accepted_at: Date | string | null;
+  sent_at: Date | string;
+  /** Some of this order's items on the card are not done yet. */
+  pending: boolean;
+};
+
+/**
+ * The cooking cards (NEW and ADD-ON) behind each order, found through the
+ * lines on the order now, so lines moved or merged to another table bring
+ * their cards along (FR-TBL-07, -08). A card counts only while it has
+ * something live to make for that order, and only at a station with a
+ * screen: a printer-only station has no screen to move it on.
+ */
+async function cookingTickets(
+  tx: Transaction,
+  orderIds: readonly string[],
+): Promise<OrderTicket[]> {
+  if (orderIds.length === 0) return [];
+  return tx.execute<OrderTicket>(sql`
+    select ol.order_id, kt.kind, kt.status, st.name as station, kt.estimate_min, kt.accepted_at,
+           kt.created_at as sent_at, bool_or(ktl.status = 'pending') as pending
+    from kitchen_tickets kt
+    join stations st on st.id = kt.station_id
+    join kitchen_ticket_lines ktl on ktl.ticket_id = kt.id
+    join order_lines ol on ol.id = ktl.order_line_id
+    where ol.order_id = any(${sql.param([...orderIds])}::uuid[])
+      and kt.kind in ('new', 'addon') and st.mode <> 'printer_only'
+      and ktl.status in ('pending', 'done') and ol.status <> 'voided'
+    group by ol.order_id, kt.id, st.name
+    order by kt.created_at, kt.id`);
+}
+
+/** A card not accepted yet, or cooking with some of this order's items not done. */
+const stillMaking = (t: OrderTicket) => t.status === "new" || (t.status === "cooking" && t.pending);
+
 /**
  * What the waiter sees for each order (FR-KIT-13; docs/plans/M6.md): the
  * kitchen status per station and overall, and the lines a station rejected.
@@ -467,28 +513,15 @@ export async function kitchenOf(
   const views = new Map<string, OrderKitchenView>();
   const rejected = new Map<string, string>();
   if (orderIds.length === 0) return { views, rejected };
-  const tickets = await tx.execute<{
-    order_id: string;
-    kind: KdsCard["kind"];
-    status: TicketStatus;
-    station: string;
-    estimate_min: number | null;
-    accepted_at: Date | string | null;
-    sent_at: Date | string;
-  }>(sql`
-    select kt.order_id, kt.kind, kt.status, st.name as station, kt.estimate_min, kt.accepted_at,
-           kt.created_at as sent_at
-    from kitchen_tickets kt join stations st on st.id = kt.station_id
-    where kt.order_id = any(${sql.param([...orderIds])}::uuid[])
-    order by kt.created_at`);
+  const tickets = await cookingTickets(tx, orderIds);
   for (const id of orderIds) {
     const own = tickets.filter((t) => t.order_id === id);
-    const cooking = own.filter((t) => t.kind === "new" || t.kind === "addon");
     views.set(id, {
       status: orderKitchenStatus(own),
-      preparing: false,
-      ready: [...new Set(cooking.filter((t) => t.status === "ready").map((t) => t.station))],
-      stations: cooking.map((t) => ({
+      // Owner 2026-12-10: an order is paid only once the kitchen has finished it.
+      preparing: own.some(stillMaking),
+      ready: [...new Set(own.filter((t) => t.status === "ready").map((t) => t.station))],
+      stations: own.map((t) => ({
         station: t.station,
         status: t.status,
         estimateMin: t.estimate_min,
@@ -497,33 +530,19 @@ export async function kitchenOf(
       })),
     });
   }
-  const preparing = await preparingOrders(tx, orderIds);
-  for (const [id, v] of views) v.preparing = preparing.has(id);
   const lines = await tx.execute<{ order_line_id: string; reason: string }>(sql`
     select ktl.order_line_id, ktl.rejected_reason as reason
-    from kitchen_ticket_lines ktl join kitchen_tickets kt on kt.id = ktl.ticket_id
-    where kt.order_id = any(${sql.param([...orderIds])}::uuid[]) and ktl.status = 'rejected'`);
+    from kitchen_ticket_lines ktl join order_lines ol on ol.id = ktl.order_line_id
+    where ol.order_id = any(${sql.param([...orderIds])}::uuid[]) and ktl.status = 'rejected'`);
   for (const l of lines) rejected.set(l.order_line_id, l.reason);
   return { views, rejected };
 }
 
-/**
- * Owner 2026-12-10: an order is paid only once the kitchen has finished it.
- * Orders with a card still New or Cooking that has something left to make
- * (a card whose items were all cancelled or rejected doesn't count).
- */
+/** Owner 2026-12-10: the orders the kitchen is still making something for (no payment yet). */
 export async function preparingOrders(
   tx: Transaction,
   orderIds: readonly string[],
 ): Promise<Set<string>> {
-  if (orderIds.length === 0) return new Set();
-  const rows = await tx.execute<{ order_id: string }>(sql`
-    select distinct kt.order_id
-    from kitchen_tickets kt
-    join kitchen_ticket_lines ktl on ktl.ticket_id = kt.id
-    join order_lines ol on ol.id = ktl.order_line_id
-    where kt.order_id = any(${sql.param([...orderIds])}::uuid[])
-      and kt.kind in ('new', 'addon') and kt.status in ('new', 'cooking')
-      and ktl.status in ('pending', 'done') and ol.status <> 'voided'`);
-  return new Set(rows.map((r) => r.order_id));
+  const tickets = await cookingTickets(tx, orderIds);
+  return new Set(tickets.filter(stillMaking).map((t) => t.order_id));
 }

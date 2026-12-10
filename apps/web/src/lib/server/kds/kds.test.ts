@@ -15,6 +15,7 @@ import { POST as serveRoute } from "@/app/api/kds/tickets/[id]/serve/route";
 import { GET as ordersRoute, POST as createRoute } from "@/app/api/orders/route";
 import { GET as orderRoute } from "@/app/api/orders/[id]/route";
 import { POST as payRoute } from "@/app/api/orders/[id]/pay/route";
+import { POST as moveLinesRoute } from "@/app/api/orders/[id]/move-lines/route";
 import { POST as voidLineRoute } from "@/app/api/orders/[id]/void-line/route";
 import { GET as menuRoute } from "@/app/api/pos/menu/route";
 import { GET as tablesRoute } from "@/app/api/pos/tables/route";
@@ -305,6 +306,51 @@ describe.skipIf(!enabled)("M6 kitchen display (integration)", () => {
     attempt = await pay();
     expect(attempt.view.kitchen.preparing).toBe(false);
     expect(attempt.res.status, JSON.stringify(attempt.res.json)).toBe(201);
+  });
+
+  it("moved lines take their kitchen card along: payment follows the dish (FR-TBL-08)", async () => {
+    const floor = async () =>
+      ((await waiter.call(tablesRoute, "/api/pos/tables")).json.areas as PosArea[]).flatMap(
+        (x) => x.tables,
+      );
+    const free = (await floor()).filter((t) => t.status === "free");
+    expect(free.length).toBeGreaterThanOrEqual(2);
+    const open = async (tableId: string, codes: string[]) => {
+      const r = await waiter.call(createRoute, "", {
+        body: {
+          clientId: newId(),
+          type: "dine_in",
+          tableId,
+          guests: 2,
+          lines: codes.map((c) => line(c)),
+        },
+      });
+      expect(r.status, JSON.stringify(r.json)).toBe(201);
+      return r.json as OrderView;
+    };
+    const get = async (o: { id: string }) =>
+      (await waiter.call(orderRoute, "", { params: { id: o.id } })).json as OrderView;
+
+    // Table A: fish is cooking, the dessert is ready. Table B: nothing yet.
+    const a = await open(free[0]!.id, ["MN01", "DS01"]);
+    let card = cardOf(await screen(kitchen), a);
+    await post(acceptRoute, card, { estimateMin: 10 });
+    card = cardOf(await screen(kitchen), a);
+    const dessert = card.lines.find((l) => l.name === item("DS01").name)!;
+    await post(lineRoute, card, { lineId: dessert.id, done: true });
+
+    // Move the still-cooking fish to table B, which is free.
+    const fish = (await get(a)).lines.find((l) => l.itemId === item("MN01").id)!;
+    const moved = await waiter.call(moveLinesRoute, "", {
+      params: { id: a.id },
+      body: { version: (await get(a)).version, lineIds: [fish.id], tableId: free[1]!.id },
+    });
+    expect(moved.status, JSON.stringify(moved.json)).toBe(200);
+    const b = { id: (await floor()).find((t) => t.id === free[1]!.id)!.currentOrderId! };
+
+    // The fish is still cooking, now for table B; table A only has its dessert left.
+    expect((await get(b)).kitchen).toMatchObject({ preparing: true, status: "cooking" });
+    expect((await get(a)).kitchen.preparing).toBe(false);
   });
 
   it("sold out from the kitchen greys the item out on the POS, and undo brings it back", async () => {

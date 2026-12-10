@@ -1,5 +1,14 @@
 # Changelog
 
+## AUDIT1: Audit fixes (2026-12-10)
+
+- **Kitchen status follows the lines.** `kitchenOf` and `preparingOrders` (kds.ts) find kitchen cards through the lines on the order now, not the order that sent them. Lines moved to another table (FR-TBL-08) or merged (FR-TBL-07, -09) bring their cards along: the target order can't be paid while the moved dish is cooking, the source order isn't held by a dish it no longer has, and the ready alert follows the dish.
+- **An order waits only for its own unfinished items:** a card counts while it is New, or Cooking with some of this order's items not done; cards with nothing live left don't count.
+- **Printer-only stations** have no screen to finish a card, so their cards never block payment.
+- **Old unfinished cards stay on the kitchen screen** while their order is open (they used to drop off after 24 h and then blocked payment for good).
+- **Void after a pre-bill:** voiding the last item closes the order even when a pre-bill was printed, and voiding an order marks its printed pre-bill replaced (it stayed "open").
+- Tests: moved-lines kitchen test (kds.test), void-after-pre-bill test (bills.test); `finishKitchen()` finishes cards through the order's lines.
+
 ## FIX1: Owner bug list (2026-12-10)
 
 - **PINs are exactly 4 digits** (owner 2026-12-10; the URS FR-USR-01 allows 4–6): `pinSchema`, `PIN_PATTERN`, the CLI and the keypad (stops at 4).

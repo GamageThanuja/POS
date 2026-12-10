@@ -5,6 +5,8 @@ Tick `[x]` when an item is done and tested. Each milestone ends with its **Defin
 
 ## Next steps
 
+- 2026-12-10 · **AUDIT1** done: kitchen status follows moved/merged lines, printer-only stations and old cards no longer block payment, void after a pre-bill closes the order. TODO ticks corrected for work done in POS1/POS2/RET1.
+
 - 2026-12-10 · Owner request **STALLS** done (`docs/plans/STALLS.md`): Food stall, Ice cream stall, Juice bar and Bar, each with its own menu and kitchen screen, sold on one bill. The kitchen screen has no toasts.
 - 2026-12-10 · Owner request **M6 kitchen display** done (`docs/plans/M6.md`): `/kds` per W9, kitchen staff land on it after the PIN; waiters see each station's status on the order and on Open orders. Gaps listed in the changelog (alert sound and push alerts to waiter/manager, floor-plan status, held courses / WAITING, printer mode). Waiting for owner review.
 - 2026-12-09 · Owner request **RET1** done (`docs/plans/RET1.md`): new theme, returns of paid bills, a manager PIN for every void and return. To confirm with the owner: the delivery charge goes back with the last return of a bill.
@@ -98,10 +100,10 @@ Tick `[x]` when an item is done and tested. Each milestone ends with its **Defin
 
 - [ ] Favourites, category rail, search, tiles, line editor (FR-ORD-01, -02, -17..-21)
 - [ ] Rounds, add-ons, combos, courses, hold and fire, seats, sold-out, remove vs void (FR-ORD-03..-12)
-- [ ] More menu, open items (FR-ORD-22, -23)
-- [ ] Manual discounts with limits, price lists (FR-PRM-01, -03, -10)
+- [x] More menu, open items (FR-ORD-22, -23) (POS2 slice A)
+- [x] Manual discounts with limits, price lists (FR-PRM-01, -03, -10) (POS2 slice A)
 - [ ] Customer attach; takeaway and delivery orders list with status flow (FR-ORD-13..-16)
-- [ ] Optimistic locking with "changed by X, reloaded"
+- [x] Optimistic locking with "changed by X, reloaded"
 
 ## M6 — Kitchen (URS §7; W9)
 
@@ -124,10 +126,13 @@ Tick `[x]` when an item is done and tested. Each milestone ends with its **Defin
 
 ## M8 — Billing and payments (URS §9, §11; W10, W11)
 
-- [ ] Pre-bill, split by items/equally/seat (FR-BIL-01..-04)
-- [ ] Multi-method payments, quick cash, change, references, tips (FR-BIL-05..-08, -10, -11)
+- [x] Pre-bill, split by items/equally (FR-BIL-01..-03) (POS2 slice B)
+- [ ] Split by seat (FR-BIL-04; needs seats FR-ORD-09)
+- [x] Multi-method payments, quick cash, change, references (FR-BIL-05..-08, -10) (POS1)
+- [ ] Tips (FR-BIL-11)
 - [ ] Tax invoice, bill numbers, e-bill via outbox (FR-BIL-12..-14)
-- [ ] Voids, refunds, reopen bill with approval and printed record (URS §11)
+- [x] Voids and refunds with manager PIN and refund slip (RET1)
+- [ ] Reopen a paid bill with approval and printed record (URS §11)
 
 ## M9 — Offline (URS §16)
 

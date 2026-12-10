@@ -647,13 +647,11 @@ export async function voidLine(
   // approval, one transaction) and frees its table, so the cart starts fresh.
   const [left] = await tx.execute<{ live: number; billed: number }>(sql`
     select (select count(*)::int from order_lines where order_id = ${o.id} and status <> 'voided') as live,
-           (select count(*)::int from bills where order_id = ${o.id} and status in ('open', 'paid')) as billed`);
+           -- A printed pre-bill doesn't hold the order open; split parts and paid parts do.
+           (select count(*)::int from bills where order_id = ${o.id} and status in ('open', 'paid')
+              and not (kind = 'pre_bill' and split_part is null)) as billed`);
   if (left && left.live === 0 && left.billed === 0) {
-    await tx.execute(sql`
-      update orders set status = 'voided', void_reason = ${input.reason}, voided_by = ${s.user.id},
-             closed_at = now(), version = version + 1, updated_by = ${s.user.id}
-      where id = ${o.id}`);
-    await freeTable(tx, s, o);
+    await closeVoided(tx, s, o, input.reason);
     await writeAudit(tx, auditActor(s), {
       action: "order.voided",
       entityType: "order",
@@ -729,11 +727,7 @@ export async function voidOrder(
     from order_lines where order_id = ${o.id} and status <> 'voided'
     for update`);
   await recordVoid(tx, s, o, lines, input.reason, input.made, approverId);
-  await tx.execute(sql`
-    update orders set status = 'voided', void_reason = ${input.reason}, voided_by = ${s.user.id},
-           closed_at = now(), version = version + 1, updated_by = ${s.user.id}
-    where id = ${o.id}`);
-  await freeTable(tx, s, o);
+  await closeVoided(tx, s, o, input.reason);
   await writeAudit(tx, auditActor(s), {
     action: "order.voided",
     entityType: "order",
@@ -742,6 +736,18 @@ export async function voidOrder(
     before: { status: "open" },
     after: { status: "voided", reason: input.reason, made: input.made, lines: lines.length },
   });
+}
+
+/** The order closes as voided; a printed pre-bill no longer stands and the tables are freed. */
+async function closeVoided(tx: Transaction, s: SessionCtx, o: LockedOrder, reason: string) {
+  await tx.execute(sql`
+    update orders set status = 'voided', void_reason = ${reason}, voided_by = ${s.user.id},
+           closed_at = now(), version = version + 1, updated_by = ${s.user.id}
+    where id = ${o.id}`);
+  await tx.execute(sql`
+    update bills set status = 'replaced', updated_by = ${s.user.id}
+    where order_id = ${o.id} and kind = 'pre_bill' and status = 'open'`);
+  await freeTable(tx, s, o);
 }
 
 export async function freeTable(

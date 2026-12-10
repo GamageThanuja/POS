@@ -9,6 +9,7 @@ import { POST as createRoute } from "@/app/api/orders/route";
 import { GET as getRoute } from "@/app/api/orders/[id]/route";
 import { POST as linesRoute } from "@/app/api/orders/[id]/lines/route";
 import { POST as prebillRoute } from "@/app/api/orders/[id]/prebill/route";
+import { POST as voidLineRoute } from "@/app/api/orders/[id]/void-line/route";
 import { POST as splitRoute } from "@/app/api/orders/[id]/split/route";
 import { POST as unsplitRoute } from "@/app/api/orders/[id]/unsplit/route";
 import { POST as payRoute } from "@/app/api/orders/[id]/pay/route";
@@ -64,6 +65,48 @@ describe.skipIf(!enabled)("POS2 pre-bill and split bills (integration)", () => {
     menu = (await cashier.call(menuRoute, "/api/pos/menu")).json as PosMenu;
   });
   beforeEach(() => freshLimits());
+
+  it("voiding the last item after a pre-bill closes the order, retires the pre-bill and frees the table", async () => {
+    const table = ((await waiter.call(tablesRoute, "")).json.areas as PosArea[])
+      .flatMap((a) => a.tables)
+      .find((t) => t.status === "free")!;
+    const o = (
+      await waiter.call(createRoute, "", {
+        body: {
+          clientId: newId(),
+          type: "dine_in",
+          tableId: table.id,
+          guests: 2,
+          lines: [line("MN01")],
+        },
+      })
+    ).json as OrderView;
+    expect(
+      (await cashier.call(prebillRoute, "", { params: { id: o.id }, body: { version: o.version } }))
+        .status,
+    ).toBe(201);
+    const printed = await get(cashier, o.id);
+    const lineId = printed.lines[0]!.id;
+    const body = { version: printed.version, lineId, reason: "Customer changed mind", made: false };
+    const done = await cashier.callApproved(
+      voidLineRoute,
+      "",
+      { params: { id: o.id }, body },
+      {
+        permission: "order.void_line",
+        subjectType: "order_line",
+        subjectId: lineId,
+        payload: { orderId: o.id, lineId, reason: body.reason, made: false },
+      },
+      "2222",
+    );
+    expect(done.status, JSON.stringify(done.json)).toBe(200);
+    const [row] = await q<{ order: string; bill: string; table: string }>(sql`
+      select o.status as order, b.status as bill, t.status as table
+      from orders o join bills b on b.order_id = o.id join dining_tables t on t.id = ${table.id}
+      where o.id = ${o.id}`);
+    expect(row).toEqual({ order: "voided", bill: "replaced", table: "free" });
+  });
 
   it("FR-BIL-01: a pre-bill marks the table; adding items reopens it; a waiter's reprint needs a manager", async () => {
     const tables = ((await waiter.call(tablesRoute, "")).json.areas as PosArea[]).flatMap(

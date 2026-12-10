@@ -167,6 +167,8 @@ export async function finishKitchen(tenantId: string, orderId: string) {
       update kitchen_tickets
       set status = 'completed', accepted_at = coalesce(accepted_at, now()),
           ready_at = coalesce(ready_at, now()), completed_at = now(), version = version + 1
-      where order_id = ${orderId} and kind in ('new', 'addon') and status in ('new', 'cooking')`),
+      where kind in ('new', 'addon') and status in ('new', 'cooking')
+        and id in (select ktl.ticket_id from kitchen_ticket_lines ktl
+                   join order_lines ol on ol.id = ktl.order_line_id where ol.order_id = ${orderId})`),
   );
 }
