@@ -4,7 +4,9 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./password": "./src/password.ts",
     "./pin": "./src/pin.ts",
+    "./qr": "./src/qr.ts",
     "./tokens": "./src/tokens.ts"
   },
   "scripts": {

@@ -140,7 +140,7 @@ describe.skipIf(!adminUrl)("Phase 1 schema (integration)", () => {
       for (const r of rows) {
         expect(r, r.table).toMatchObject({ rls: true, policies: 1 });
         expect(r.force, r.table).toBe(
-          !["devices", "sessions", "print_agents", "outlets"].includes(r.table),
+          !["devices", "sessions", "bo_sessions", "print_agents", "outlets"].includes(r.table),
         );
       }
     });

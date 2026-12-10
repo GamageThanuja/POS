@@ -104,6 +104,12 @@ The `db-backup` service writes `backups/pos-YYYYMMDD-HHMMSS.dump` every night at
 | Dilini Wickrama     | Waiter (inactive) | 4646    |
 | Sunil Bandara       | Kitchen           | 5555    |
 
+The owner and the manager also have a DEV back-office login at `/admin` (Phase 2): `owner@beachpark.test` / `owner-dev-pass` and `manager@beachpark.test` / `manager-dev-pass`. POS staff have none.
+
+### QR ordering (Phase 2)
+
+Guests scan the table's card and order at `/g/t/<token>` (the `apps/guest` app; port 3001 under `pnpm dev`). In the back office, open **Floor plan & QR**, turn QR ordering on, and print the cards. Guests can order only while staff have the table open. The first order of a seating waits for a waiter in the POS's **QR** dialog. To scan from a phone during development, set `GUEST_PUBLIC_URL=http://<lan-ip>:3001/g` in `.env`.
+
 Dev PINs are for development only. Reset them with `pnpm cli user:reset-pin` on a real installation; the user then chooses their own PIN at first login. Five wrong PINs lock a device's PIN pad for 5 minutes.
 
 ## Configuration CLI

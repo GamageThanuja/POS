@@ -6,7 +6,7 @@
     "node": ">=22.12.0"
   },
   "scripts": {
-    "dev": "turbo run dev --filter=web --filter=worker --filter=realtime",
+    "dev": "turbo run dev --filter=web --filter=guest --filter=worker --filter=realtime",
     "build": "turbo run build",
     "lint": "turbo run lint",
     "typecheck": "turbo run typecheck",

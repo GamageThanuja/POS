@@ -101,7 +101,13 @@ describe.skipIf(!enabled)("authorization matrix (integration)", () => {
   beforeEach(() => freshLimits());
 
   for (const spec of ROUTES.filter((r) => r.auth !== "public")) {
-    it(`${spec.method} ${spec.path} refuses a caller without ${spec.auth === "session" ? "a session" : "a device"}`, async () => {
+    const without = {
+      public: "",
+      session: "a session",
+      device: "a device",
+      admin: "a back-office session",
+    }[spec.auth];
+    it(`${spec.method} ${spec.path} refuses a caller without ${without}`, async () => {
       const h = await handlerFor(spec);
       const r = await new TestClient().call(h, spec.path, {
         method: spec.method,
@@ -109,6 +115,18 @@ describe.skipIf(!enabled)("authorization matrix (integration)", () => {
       });
       expect(r.status).toBe(401);
       expect(["unauthenticated", "device_unknown"]).toContain(r.json.error.code);
+    });
+  }
+
+  // A POS session never opens the back office (decision B1).
+  for (const spec of ROUTES.filter((r) => r.auth === "admin")) {
+    it(`${spec.method} ${spec.path} refuses a POS owner session`, async () => {
+      const h = await handlerFor(spec);
+      const r = await clients.owner.call(h, spec.path, {
+        method: spec.method,
+        ...(spec.method === "GET" ? {} : { body: {} }),
+      });
+      expect(r.status).toBe(401);
     });
   }
 

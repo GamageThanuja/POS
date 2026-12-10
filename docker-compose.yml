@@ -71,6 +71,7 @@ services:
       MIGRATION_DATABASE_URL: postgresql://pos_owner:${DB_OWNER_PASSWORD:?run pnpm setup:env}@db:5432/${POSTGRES_DB:-pos}
       DB_OWNER_PASSWORD: ${DB_OWNER_PASSWORD}
       DB_APP_PASSWORD: ${DB_APP_PASSWORD:?run pnpm setup:env}
+      DB_GUEST_PASSWORD: ${DB_GUEST_PASSWORD:?run pnpm setup:env}
       PIN_PEPPER: ${PIN_PEPPER:?run pnpm setup:env}
     security_opt:
       - no-new-privileges:true
@@ -88,6 +89,8 @@ services:
       SESSION_SECRET: ${SESSION_SECRET:?run pnpm setup:env}
       PIN_PEPPER: ${PIN_PEPPER:?run pnpm setup:env}
       APP_ENCRYPTION_KEY: ${APP_ENCRYPTION_KEY:?run pnpm setup:env}
+      QR_TOKEN_SECRET: ${QR_TOKEN_SECRET:?run pnpm setup:env}
+      GUEST_PUBLIC_URL: ${GUEST_PUBLIC_URL:-}
       UPLOADS_DIR: /data/uploads
       REALTIME_INTERNAL_URL: http://realtime:4000
       REALTIME_PUBLIC_URL: same-origin
@@ -98,6 +101,27 @@ services:
     tmpfs:
       - /tmp
       - /app/apps/web/.next/cache:uid=1000,gid=1000
+
+  # QR ordering for guests' phones (decision D1), served by Caddy under /g.
+  # It connects as pos_guest: the menu, its table's order, QR orders and calls only.
+  guest:
+    <<: *node-service
+    build:
+      context: .
+      dockerfile: apps/guest/Dockerfile
+    image: pos-guest:local
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    environment:
+      TZ: ${TZ:-Asia/Colombo}
+      NODE_ENV: production
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      GUEST_DATABASE_URL: postgresql://pos_guest:${DB_GUEST_PASSWORD:?run pnpm setup:env}@db:5432/${POSTGRES_DB:-pos}
+      APP_URL: ${APP_URL:-https://localhost}
+      QR_TOKEN_SECRET: ${QR_TOKEN_SECRET:?run pnpm setup:env}
+    tmpfs:
+      - /tmp
+      - /app/apps/guest/.next/cache:uid=1000,gid=1000
 
   realtime:
     <<: *node-service
@@ -139,6 +163,7 @@ services:
     restart: unless-stopped
     depends_on:
       web: { condition: service_healthy }
+      guest: { condition: service_healthy }
       realtime: { condition: service_healthy }
     environment:
       SITE_ADDRESS: ${SITE_ADDRESS:-localhost}

@@ -10,7 +10,8 @@
     "./events": "./src/events.ts",
     "./settings": "./src/settings.ts",
     "./pos": "./src/pos.ts",
-    "./kds": "./src/kds.ts"
+    "./kds": "./src/kds.ts",
+    "./qr": "./src/qr.ts"
   },
   "scripts": {
     "lint": "eslint . --max-warnings=0",

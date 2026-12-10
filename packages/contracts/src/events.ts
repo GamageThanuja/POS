@@ -22,6 +22,7 @@ export const realtimeEventTypes = [
   "print_job.updated",
   "printer.status", // FR-PRN-09
   "shift.updated",
+  "qr.updated", // P2-QR: a QR order or a table call (FR-QR-04, -07)
 ] as const;
 export type RealtimeEventType = (typeof realtimeEventTypes)[number];
 

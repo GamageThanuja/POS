@@ -9,6 +9,7 @@ import { badRequest, conflict } from "../http";
 import {
   billDiscount,
   bumpVersion,
+  actorOf,
   createTickets,
   freeTable,
   lockOrder,
@@ -174,7 +175,7 @@ async function moveLinesTo(
   // FR-TBL-12: "MOVED TO TABLE x" for what the kitchen already has.
   await createTickets(
     tx,
-    s,
+    actorOf(s),
     to,
     null,
     "moved",
@@ -252,7 +253,7 @@ export async function transferOrder(
     select id, station_id, quantity::text from order_lines where order_id = ${from.id} and status <> 'voided'`);
   await createTickets(
     tx,
-    s,
+    actorOf(s),
     { id: from.id, label: `Table ${target.name}` },
     null,
     "moved",

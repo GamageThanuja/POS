@@ -1,13 +1,14 @@
 import { sql, type SQL } from "drizzle-orm";
 import {
+  type AnyPgColumn,
   bigint,
   check,
+  customType,
   numeric,
   pgTable,
   text,
   timestamp,
   uuid,
-  type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 
 /**
@@ -22,6 +23,9 @@ export const idColumn = () =>
     .default(sql`uuidv7()`);
 
 /** Money in integer minor units (CLAUDE.md rule 1). Read as bigint. */
+/** Hashed tokens and keys (sessions, PIN lookup). */
+export const bytea = customType<{ data: Buffer }>({ dataType: () => "bytea" });
+
 export const money = () => bigint({ mode: "bigint" });
 
 /** Quantities are numeric(18,3), read as strings to avoid floats (rule 2). */

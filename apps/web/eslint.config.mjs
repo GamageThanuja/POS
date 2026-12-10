@@ -29,6 +29,7 @@ const config = [
     files: [
       "src/app/**/route.ts",
       "src/app/**/page.tsx",
+      "src/app/**/layout.tsx",
       "src/app/**/actions.ts",
       "src/lib/server/**/*.ts",
       "test/**/*.ts",

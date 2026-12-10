@@ -25,7 +25,8 @@
     "./canonical": "./src/canonical/canonical.ts",
     "./order": "./src/order/index.ts",
     "./refund": "./src/refund/refund.ts",
-    "./kitchen": "./src/kitchen/kitchen.ts"
+    "./kitchen": "./src/kitchen/kitchen.ts",
+    "./qr": "./src/qr/qr.ts"
   },
   "scripts": {
     "lint": "eslint . --max-warnings=0",

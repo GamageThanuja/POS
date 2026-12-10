@@ -57,7 +57,8 @@ import { PaymentDialog } from "./payment-dialog";
 import { ReceiptDialog } from "./receipt-dialog";
 import { ReturnsDialog } from "./returns-dialog";
 import { SplitDialog, type SplitRequest } from "./split-dialog";
-import { NoticeToast, ReadyToast, useNotice, useReadyAlert } from "./toasts";
+import { QrAlerts, QrInbox } from "./qr-inbox";
+import { AlertStack, NoticeToast, ReadyToast, useNotice, useReadyAlert } from "./toasts";
 import { VoidDialog } from "./void-dialog";
 
 type Modal =
@@ -139,6 +140,8 @@ export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
   });
   const [notice, setNotice] = useNotice();
   const readyAlert = useReadyAlert(ordersQ.data?.orders ?? []);
+  const [qrOpen, setQrOpen] = useState(false);
+  const canApproveQr = session.user.role !== "kitchen";
   const [busy, setBusy] = useState(false);
   const [flash, setFlash] = useState<string | null>(null);
   // One server order per new-order attempt: a retried Send never opens two (rule 8).
@@ -668,6 +671,7 @@ export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
           <Button size="touch" variant="secondary" onClick={startNew} disabled={busy}>
             <Plus aria-hidden="true" /> New order
           </Button>
+          <QrInbox csrf={csrf} canApprove={canApproveQr} open={qrOpen} onOpenChange={setQrOpen} />
           <Button
             size="touch"
             variant="secondary"
@@ -784,16 +788,21 @@ export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
         </section>
       </div>
 
-      {readyAlert.shown && readyAlert.ready.length > 0 && (
-        <ReadyToast
-          orders={readyAlert.ready}
-          onOpen={() => {
-            readyAlert.hide();
-            if (readyAlert.ready.length === 1) openOrder(readyAlert.ready[0]!.id);
-            else setModal({ kind: "floor", mode: { kind: "open" } });
-          }}
-        />
-      )}
+      <AlertStack>
+        {!qrOpen && (
+          <QrAlerts csrf={csrf} canApprove={canApproveQr} onReview={() => setQrOpen(true)} />
+        )}
+        {readyAlert.shown && readyAlert.ready.length > 0 && (
+          <ReadyToast
+            orders={readyAlert.ready}
+            onOpen={() => {
+              readyAlert.hide();
+              if (readyAlert.ready.length === 1) openOrder(readyAlert.ready[0]!.id);
+              else setModal({ kind: "floor", mode: { kind: "open" } });
+            }}
+          />
+        )}
+      </AlertStack>
       <NoticeToast notice={notice} />
 
       {modal?.kind === "addons" && (

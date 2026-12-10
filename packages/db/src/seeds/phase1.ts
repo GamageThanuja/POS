@@ -1,4 +1,5 @@
 import { DEFAULT_MATRIX, type Rule } from "@pos/core/auth";
+import { hashPassword } from "@pos/security/password";
 import { hashPin, pinLookupKey } from "@pos/security/pin";
 import { and, eq, sql } from "drizzle-orm";
 import type { Transaction } from "../client";
@@ -141,6 +142,15 @@ export async function seedPhase1(tx: Transaction, opts: SeedOptions): Promise<Se
       );
       userId = row.id;
     }
+    // Back-office login, set once (a changed password is never overwritten).
+    if ("backOffice" in u)
+      await tx
+        .update(s.users)
+        .set({
+          email: u.backOffice.email,
+          passwordHash: await hashPassword(u.backOffice.password),
+        })
+        .where(and(eq(s.users.id, userId), sql`${s.users.passwordHash} is null`));
     await tx
       .insert(s.userOutlets)
       .values({
@@ -174,7 +184,8 @@ export async function seedPhase1(tx: Transaction, opts: SeedOptions): Promise<Se
       };
       await tx
         .insert(s.diningTables)
-        .values({ ...base, name: t.name, ...geometry })
+        // Every table is QR-ready; the outlet switch (features.qrOrdering) starts off.
+        .values({ ...base, name: t.name, qrEnabled: true, ...geometry })
         .onConflictDoUpdate({
           target: [s.diningTables.outletId, s.diningTables.name],
           set: geometry,

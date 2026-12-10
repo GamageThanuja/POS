@@ -10,11 +10,12 @@ import type { Permission } from "@pos/core/auth";
  * - session: a logged-in user on an enrolled device
  * - permission: the session user's role must allow it (or get approval)
  * - approverPermission: the PIN typed in must belong to a role allowed to do it
+ * - admin: a back-office session (bo_session cookie; owners and managers, P2-QR)
  */
 export interface RouteSpec {
   path: string;
   method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
-  auth: "public" | "device" | "session";
+  auth: "public" | "device" | "session" | "admin";
   permission?: Permission;
   approverPermission?: Permission | "any";
 }
@@ -142,4 +143,22 @@ export const ROUTES: RouteSpec[] = [
     auth: "session",
     permission: "order.price_list",
   },
+  // P2-QR: QR orders on the POS (docs/plans/P2-QR.md §5).
+  { path: "/api/pos/qr", method: "GET", auth: "session" },
+  { path: "/api/pos/qr/[id]/approve", method: "POST", auth: "session", permission: "order.take" },
+  { path: "/api/pos/qr/[id]/reject", method: "POST", auth: "session", permission: "order.take" },
+  {
+    path: "/api/pos/qr/calls/[id]/done",
+    method: "POST",
+    auth: "session",
+    permission: "order.take",
+  },
+  // P2-QR: back office (docs/plans/P2-QR.md §4).
+  { path: "/api/admin/auth/login", method: "POST", auth: "public" },
+  { path: "/api/admin/auth/session", method: "GET", auth: "admin" },
+  { path: "/api/admin/auth/logout", method: "POST", auth: "admin" },
+  { path: "/api/admin/qr", method: "GET", auth: "admin" },
+  { path: "/api/admin/qr", method: "POST", auth: "admin" },
+  { path: "/api/admin/qr/tables/[id]", method: "POST", auth: "admin" },
+  { path: "/api/admin/qr/tables/[id]/rotate", method: "POST", auth: "admin" },
 ];

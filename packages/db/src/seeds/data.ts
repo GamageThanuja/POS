@@ -45,10 +45,27 @@ export const roles = [
   { code: "kitchen", name: "Kitchen / Bar staff" },
 ] as const;
 
-/** One user per role (W18 names) plus a second cashier and waiter. DEV PINs ONLY. */
+/**
+ * One user per role (W18 names) plus a second cashier and waiter. DEV PINs ONLY.
+ * The owner and the manager also get a DEV back-office login (decision B1).
+ */
 export const users = [
-  { name: "Ruwan Fernando", role: "owner", mobile: "0771000001", pin: "1111", status: "active" },
-  { name: "Kamal Perera", role: "manager", mobile: "0771000002", pin: "2222", status: "active" },
+  {
+    name: "Ruwan Fernando",
+    role: "owner",
+    mobile: "0771000001",
+    pin: "1111",
+    status: "active",
+    backOffice: { email: "owner@beachpark.test", password: "owner-dev-pass" },
+  },
+  {
+    name: "Kamal Perera",
+    role: "manager",
+    mobile: "0771000002",
+    pin: "2222",
+    status: "active",
+    backOffice: { email: "manager@beachpark.test", password: "manager-dev-pass" },
+  },
   {
     name: "Kasun Jayawardena",
     role: "cashier",
@@ -765,7 +782,7 @@ export const settings = {
   ordering: {
     orderNumberStart: 1001,
     prebillButton: true,
-    idleLockSeconds: 120,
+    idleLockSeconds: 900, // owner 2026-12-11: 15 minutes
     requireKitchenAcceptance: true,
   },
   billing: { copiesAfterPayment: 1, tips: true },
@@ -801,6 +818,7 @@ export const settings = {
     qrOrdering: false,
     onlineBooking: false,
   },
+  qr: { approveEveryRound: true },
 } as const;
 
 export const SETTINGS_EFFECTIVE_FROM = "2026-01-01T00:00:00+05:30";

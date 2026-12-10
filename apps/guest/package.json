@@ -1,0 +1,42 @@
+{
+  "name": "guest",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "next dev --turbopack --port 3001",
+    "build": "next build && node scripts/postbuild.mjs",
+    "start": "node .next/standalone/apps/guest/server.js",
+    "lint": "eslint . --max-warnings=0",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@next/env": "15.5.29",
+    "@pos/config": "workspace:*",
+    "@pos/contracts": "workspace:*",
+    "@pos/core": "workspace:*",
+    "@pos/db": "workspace:*",
+    "@pos/security": "workspace:*",
+    "@tanstack/react-query": "5.107.1",
+    "drizzle-orm": "0.45.4",
+    "lucide-react": "1.73.0",
+    "next": "15.5.29",
+    "react": "19.1.10",
+    "react-dom": "19.1.10",
+    "server-only": "0.0.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@eslint/eslintrc": "3.3.7",
+    "@tailwindcss/postcss": "4.3.5",
+    "@types/node": "22.20.5",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "eslint": "9.39.5",
+    "eslint-config-next": "15.5.29",
+    "tailwindcss": "4.3.5",
+    "typescript": "5.9.3",
+    "vitest": "4.1.12"
+  }
+}

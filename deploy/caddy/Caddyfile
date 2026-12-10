@@ -1,4 +1,4 @@
-# One origin for the POS web app and its Socket.IO connection.
+# One origin for the POS web app, the guests' QR app (/g) and the Socket.IO connection.
 # SITE_ADDRESS=localhost uses Caddy's internal CA; a public domain gets a
 # Let's Encrypt certificate automatically.
 {
@@ -20,6 +20,14 @@
 	@socket path /socket.io/*
 	handle @socket {
 		reverse_proxy realtime:4000
+	}
+
+	# QR ordering for guests (apps/guest, decision D1). The app's basePath is /g.
+	@guest path /g /g/*
+	handle @guest {
+		reverse_proxy guest:3000 {
+			header_up X-Request-Id {http.request.uuid}
+		}
 	}
 
 	handle {

@@ -19,13 +19,17 @@ export default async function setup(project: TestProject) {
     return;
   }
   const adminUrl = await siblingDatabase(adminBase, "web");
-  const { appUrl } = await resetTestDatabase(adminUrl);
+  const { appUrl, guestUrl } = await resetTestDatabase(adminUrl);
   project.provide("webTestEnv", {
     DATABASE_URL: appUrl,
     PIN_PEPPER: TEST_PEPPER,
     SESSION_SECRET: "ef".repeat(32),
     APP_ENCRYPTION_KEY: "12".repeat(32),
+    QR_TOKEN_SECRET: "ab".repeat(32),
+    GUEST_DATABASE_URL: guestUrl,
     APP_URL: "http://pos.test",
+    // The developer's .env may point the cards at a LAN address; tests use APP_URL + /g.
+    GUEST_PUBLIC_URL: "",
     LOG_LEVEL: "silent",
     NODE_ENV: "test",
   });

@@ -7,6 +7,8 @@ import { z } from "zod";
 
 export const DEVICE_COOKIE = "pos_device";
 export const SESSION_COOKIE = "pos_session";
+/** Back-office session (decision B1): separate from the POS device session. */
+export const BO_SESSION_COOKIE = "bo_session";
 export const CSRF_HEADER = "x-csrf-token";
 export const APPROVAL_HEADER = "x-approval-token";
 

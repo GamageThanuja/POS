@@ -20,6 +20,7 @@ function asRole(url: string, user: string, password: string): string {
 
 const OWNER_PW = "owner-test-pw";
 const APP_PW = "app-test-pw";
+const GUEST_PW = "guest-test-pw";
 
 describe.skipIf(!adminUrl)("bootstrap + migrations (integration)", () => {
   let admin: postgres.Sql;
@@ -27,7 +28,12 @@ describe.skipIf(!adminUrl)("bootstrap + migrations (integration)", () => {
   const ownerUrl = adminUrl ? asRole(adminUrl, OWNER_ROLE, OWNER_PW) : "";
 
   beforeAll(async () => {
-    await bootstrapDatabase({ adminUrl: adminUrl!, ownerPassword: OWNER_PW, appPassword: APP_PW });
+    await bootstrapDatabase({
+      adminUrl: adminUrl!,
+      ownerPassword: OWNER_PW,
+      appPassword: APP_PW,
+      guestPassword: GUEST_PW,
+    });
     await runMigrations(ownerUrl);
     admin = postgres(adminUrl!, { max: 1, onnotice: () => {} });
     app = postgres(asRole(adminUrl!, APP_ROLE, APP_PW), { max: 1, onnotice: () => {} });
@@ -39,7 +45,12 @@ describe.skipIf(!adminUrl)("bootstrap + migrations (integration)", () => {
   });
 
   it("bootstrap and migrations are idempotent", async () => {
-    await bootstrapDatabase({ adminUrl: adminUrl!, ownerPassword: OWNER_PW, appPassword: APP_PW });
+    await bootstrapDatabase({
+      adminUrl: adminUrl!,
+      ownerPassword: OWNER_PW,
+      appPassword: APP_PW,
+      guestPassword: GUEST_PW,
+    });
     await expect(runMigrations(ownerUrl)).resolves.toBeUndefined();
   });
 

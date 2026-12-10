@@ -47,6 +47,13 @@ export const serverEnvSchema = z.object({
   PIN_PEPPER: secret32,
   /** AES-256-GCM key for provider credentials stored in settings. */
   APP_ENCRYPTION_KEY: secret32,
+  /** Signs the table QR tokens (P2-QR); apps/guest verifies them with the same key. */
+  QR_TOKEN_SECRET: secret32,
+  /**
+   * Where guests' phones open the QR menu, printed on the table cards. Defaults to
+   * APP_URL + "/g" (Caddy routes /g to apps/guest); set it to a LAN address for testing.
+   */
+  GUEST_PUBLIC_URL: optionalString.pipe(z.url().optional()),
 
   DEFAULT_TIMEZONE: nonEmpty.default("Asia/Colombo"),
   DEFAULT_CURRENCY: z
@@ -128,6 +135,7 @@ export const dbToolEnvSchema = z.object({
   MIGRATION_DATABASE_URL: postgresUrl,
   DB_OWNER_PASSWORD: nonEmpty,
   DB_APP_PASSWORD: nonEmpty,
+  DB_GUEST_PASSWORD: nonEmpty,
 });
 export type DbToolEnv = z.infer<typeof dbToolEnvSchema>;
 
@@ -144,3 +152,14 @@ export const realtimeEnvSchema = serviceEnvSchema.extend({
   APP_URL: z.url(),
 });
 export type RealtimeEnv = z.infer<typeof realtimeEnvSchema>;
+
+/** The QR ordering app (apps/guest, decision D1): its own locked-down database role. */
+export const guestEnvSchema = z.object({
+  NODE_ENV: nodeEnv,
+  LOG_LEVEL: logLevel,
+  /** pos_guest: reads the menu and one table's order, adds QR orders and calls. */
+  GUEST_DATABASE_URL: postgresUrl,
+  APP_URL: z.url(),
+  QR_TOKEN_SECRET: secret32,
+});
+export type GuestEnv = z.infer<typeof guestEnvSchema>;

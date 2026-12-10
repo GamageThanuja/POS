@@ -1,5 +1,5 @@
 import postgres from "postgres";
-import { APP_ROLE, OWNER_ROLE, bootstrapDatabase } from "../bootstrap";
+import { APP_ROLE, GUEST_ROLE, OWNER_ROLE, bootstrapDatabase } from "../bootstrap";
 import { createDb } from "../client";
 import { runMigrations } from "../migrate";
 import { seedPhase1 } from "../seeds/phase1";
@@ -8,6 +8,7 @@ import { seedPhase1 } from "../seeds/phase1";
 
 export const TEST_OWNER_PW = "owner-test-pw";
 export const TEST_APP_PW = "app-test-pw";
+export const TEST_GUEST_PW = "guest-test-pw";
 export const TEST_PEPPER = "cd".repeat(32);
 
 export function asRole(url: string, user: string, password: string): string {
@@ -20,7 +21,7 @@ export function asRole(url: string, user: string, password: string): string {
 /** Drops every app schema, re-creates roles, migrates and seeds. Returns the role URLs. */
 export async function resetTestDatabase(
   adminUrl: string,
-): Promise<{ ownerUrl: string; appUrl: string }> {
+): Promise<{ ownerUrl: string; appUrl: string; guestUrl: string }> {
   const admin = postgres(adminUrl, { max: 1, onnotice: () => {} });
   try {
     await admin.unsafe(
@@ -29,12 +30,18 @@ export async function resetTestDatabase(
   } finally {
     await admin.end();
   }
-  await bootstrapDatabase({ adminUrl, ownerPassword: TEST_OWNER_PW, appPassword: TEST_APP_PW });
+  await bootstrapDatabase({
+    adminUrl,
+    ownerPassword: TEST_OWNER_PW,
+    appPassword: TEST_APP_PW,
+    guestPassword: TEST_GUEST_PW,
+  });
   const ownerUrl = asRole(adminUrl, OWNER_ROLE, TEST_OWNER_PW);
   const appUrl = asRole(adminUrl, APP_ROLE, TEST_APP_PW);
+  const guestUrl = asRole(adminUrl, GUEST_ROLE, TEST_GUEST_PW);
   await runMigrations(ownerUrl);
   await seedTestDatabase(ownerUrl);
-  return { ownerUrl, appUrl };
+  return { ownerUrl, appUrl, guestUrl };
 }
 
 export async function seedTestDatabase(ownerUrl: string) {

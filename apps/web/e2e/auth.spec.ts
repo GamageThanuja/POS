@@ -77,7 +77,9 @@ test("NFR-06: five wrong PINs lock the PIN pad on this device", async ({ page })
   expect(problems).toEqual([]);
 });
 
-test("FR-USR-02: the device locks after 2 minutes without a tap", async ({ page }) => {
+test("FR-USR-02: the POS locks after 15 minutes without a tap (owner 2026-12-11)", async ({
+  page,
+}) => {
   const problems = watchConsole(page);
   await page.clock.install();
   const live = realtimeConnected(page);
@@ -86,17 +88,28 @@ test("FR-USR-02: the device locks after 2 minutes without a tap", async ({ page 
   if (await realtimeUp()) await live;
 
   // Activity resets the timer and, at most every 30 s, tells the server (M2 review fix 4).
-  await page.clock.fastForward("01:30");
+  await page.clock.fastForward("14:00");
   const heartbeat = page.waitForRequest(
     (r) => r.url().endsWith("/api/auth/session") && r.method() === "GET",
   );
   await page.mouse.click(5, 400);
   await heartbeat;
-  await page.clock.fastForward("01:00");
+  await page.clock.fastForward("14:00");
   await expect(page).toHaveURL(/\/$/);
 
   await page.clock.fastForward("01:05");
   await expect(page).toHaveURL(/\/login$/);
   await expect(page.getByRole("heading", { name: "Enter your PIN" })).toBeVisible();
+  expect(problems).toEqual([]);
+});
+
+test("the kitchen monitor never locks for kitchen staff (owner 2026-12-11)", async ({ page }) => {
+  const problems = watchConsole(page);
+  await page.clock.install();
+  await loginWithPin(page, "5555", /\/kds$/);
+  await page.clock.fastForward("30:00");
+  await page.clock.fastForward("30:00");
+  await expect(page).toHaveURL(/\/kds$/);
+  expect(await page.request.get("/api/auth/session").then((r) => r.status())).toBe(200);
   expect(problems).toEqual([]);
 });

@@ -138,12 +138,21 @@ export const orderRounds = pgTable(
       .references(() => orders.id),
     number: integer().notNull(),
     sentAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    /**
+     * The staff member who sent it. A QR round that skipped approval is credited
+     * to the waiter who approved the seating's first QR order (P2-QR).
+     */
     sentBy: uuid()
       .notNull()
       .references(() => users.id),
+    /** staff (POS) or qr (a guest's QR order). */
+    source: text().notNull().default("staff"),
     ...timestamps,
   },
-  (t) => [uniqueIndex("order_rounds_order_number_uq").on(t.orderId, t.number)],
+  (t) => [
+    uniqueIndex("order_rounds_order_number_uq").on(t.orderId, t.number),
+    enumCheck("order_rounds_source_check", t.source, ["staff", "qr"]),
+  ],
 );
 
 export const LINE_STATUSES = ["pending", "held", "sent", "voided"] as const;

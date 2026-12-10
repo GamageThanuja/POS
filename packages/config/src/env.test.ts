@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   EnvValidationError,
   dbToolEnvSchema,
+  guestEnvSchema,
   parseEnv,
   realtimeEnvSchema,
   serverEnv,
@@ -15,6 +16,7 @@ const valid = {
   SESSION_SECRET: hex32,
   PIN_PEPPER: Buffer.alloc(32, 7).toString("base64"),
   APP_ENCRYPTION_KEY: hex32,
+  QR_TOKEN_SECRET: hex32,
 };
 
 describe("server env", () => {
@@ -79,8 +81,30 @@ describe("tool and service envs", () => {
       MIGRATION_DATABASE_URL: "postgresql://pos_owner:x@db:5432/pos",
       DB_OWNER_PASSWORD: "x",
       DB_APP_PASSWORD: "y",
+      DB_GUEST_PASSWORD: "z",
     });
     expect(env.NODE_ENV).toBe("development");
+  });
+
+  it("the guest app needs only its own role, the app URL and the QR secret (P2-QR)", () => {
+    expect(() => parseEnv(guestEnvSchema, { DATABASE_URL: valid.DATABASE_URL })).toThrowError(
+      /GUEST_DATABASE_URL/,
+    );
+    const env = parseEnv(guestEnvSchema, {
+      GUEST_DATABASE_URL: "postgresql://pos_guest:x@db:5432/pos",
+      APP_URL: valid.APP_URL,
+      QR_TOKEN_SECRET: hex32,
+    });
+    expect(env.QR_TOKEN_SECRET).toBe(hex32);
+  });
+
+  it("GUEST_PUBLIC_URL is optional and must be a URL", () => {
+    expect(parseEnv(serverEnvSchema, { ...valid, GUEST_PUBLIC_URL: "" }).GUEST_PUBLIC_URL).toBe(
+      undefined,
+    );
+    expect(() => parseEnv(serverEnvSchema, { ...valid, GUEST_PUBLIC_URL: "nope" })).toThrowError(
+      /GUEST_PUBLIC_URL/,
+    );
   });
 
   it("realtime defaults its port", () => {

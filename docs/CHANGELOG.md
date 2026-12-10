@@ -1,5 +1,54 @@
 # Changelog
 
+## P2-QR: QR ordering and the back-office QR cards (2026-12-11)
+
+Phase 2 starts on branch `phase-2`. Plan: `docs/plans/P2-QR.md`.
+
+- **Three parts, three folders.** POS and kitchen screen stay in `apps/web`. The back office is `apps/web/src/app/admin` at `/admin`. QR ordering is the new app `apps/guest` at `/g` (Caddy routes `/g` to it; `pnpm dev` runs it on port 3001).
+- **Guests' database role `pos_guest`** (migration 0013). It reads the menu, its own table and that table's current order, and may only add QR orders and table calls. Restrictive policies hold every order row to the scanned table's seating. It has no access to users, sessions, audit, bills, payments, the ledger or settings; two feature switches are readable through `guest_setting()`.
+- **Table QR tokens** (`@pos/security/qr`): one fixed HMAC-signed token per table. "New QR" in the back office bumps its version, and the old card stops working.
+- **Back-office login** (decision B1): email and password (argon2id) for the owner and managers only, 5 wrong passwords lock it for 15 minutes, its own `bo_session` cookie and CSRF, and audit rows for login, logout, lockout and every change. A POS session never opens the back office.
+- **Back office · Floor plan & QR:**
+  - turn QR ordering on for the outlet;
+  - choose whether a waiter approves every QR order;
+  - turn QR on or off per table;
+  - make a new QR;
+  - print one card or all of them (A6, the browser's print).
+- **Guest menu** (`/g/t/<token>`):
+  - categories, add-ons, notes, a basket;
+  - Send, and each order's status ("waiting for a waiter", "sent to the kitchen", "not accepted: reason");
+  - the table's order with each dish's kitchen status and the items total;
+  - Call waiter and Ask for the bill.
+  - Ordering works only while QR is on and staff have the table open. The menu can be browsed any time.
+- **Rules:**
+  - The first QR order of a seating waits for a waiter (D2). Later ones go straight to the kitchen, credited to that waiter.
+  - Prices are always recomputed from the menu when the round is sent.
+  - Limits: 20 per item, 30 lines, 5 orders per table per 10 minutes, rate limits per address and table, 100 kB bodies.
+- **POS:**
+  - A **QR** button counts what waits. Its dialog approves or turns down guests' orders (with a reason the guest sees) and clears calls.
+  - The floor plan marks tables with something waiting.
+  - Kitchen screens keep the list loaded, so queued rounds reach the kitchen.
+  - A closed table's open requests and calls are closed too.
+- **Owner changes (2026-12-11, same day):**
+  - A guest can order from a free table. The POS alerts the waiter or cashier, who checks the table and accepts the order. Accepting opens the table and sends the order to the kitchen. Turning it down ("Nobody at this table") leaves the table free. Migration 0014 makes `order_id` optional on QR orders and calls.
+  - Every QR order waits for a waiter by default.
+  - Call waiter / Ask for the bill and new QR orders pop up over the POS, again every 20 s until accepted.
+  - The POS header keeps New order, QR, Floor plan and Open orders on one line.
+  - The guest app was redesigned: compact cards, a cart icon with a count, + / − on each dish, search, and messages that fade after 2 s.
+- **Idle lock (owner 2026-12-11, FR-USR-02):** the POS locks after 15 minutes without a tap (was 2); the server ends the session after 15 minutes plus a minute's grace. Kitchen staff never time out, on any device, so the kitchen monitor stays up all service (it used to stay up only on a device registered as a kitchen screen). Sessions still end after 14 hours.
+- **Fix:** the device lock now waits for queries in flight before logging out, and polls check a "session ending" flag. A poll never reaches the server with the ending session (the idle-lock and role E2E tests were flaky under load).
+- **How to test:**
+  1. Run `pnpm db:migrate && pnpm db:seed && pnpm dev`.
+  2. Log in to http://localhost:3000/admin with `owner@beachpark.test` / `owner-dev-pass`, then turn QR ordering on and QR on for a table.
+  3. Seat that table in the POS, then open the card's link with the host changed to `localhost:3001`, or set `GUEST_PUBLIC_URL`.
+  4. Tests: `pnpm test` (guest, web QR and back-office suites); `pnpm --filter web exec playwright test e2e/qr.spec.ts`.
+- **Known gaps:**
+  - owner TOTP and password resets (P2-1);
+  - Gotenberg PDF cards (P2-3);
+  - a guest Socket.IO namespace (guests poll every 5 s);
+  - combo items on the QR menu;
+  - table code (D3) and takeaway QR (D5).
+
 ## CLEAN1: Code clean-up (2026-12-11)
 
 - **POS screen split up** (`apps/web/src/app/pos`): `pos-screen.tsx` keeps the state and the actions (1,739 → about 1,090 lines); what it shows moved to `order-lines.tsx` (kitchen chips, sent rounds, unsent lines, split parts), `order-totals.tsx` (totals, order-type band), `menu-panel.tsx` (categories, items, Send/Pay), `toasts.tsx` (toasts and the "food ready" alert with their timers) and `more-actions.ts` (the More list).

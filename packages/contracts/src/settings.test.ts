@@ -31,6 +31,7 @@ describe("settings schemas", () => {
         "open_items",
         "ordering",
         "posting",
+        "qr",
         "quick_cash",
         "reasons",
         "rounding",

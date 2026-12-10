@@ -2,12 +2,15 @@ import postgres from "postgres";
 
 export const OWNER_ROLE = "pos_owner";
 export const APP_ROLE = "pos_app";
+export const GUEST_ROLE = "pos_guest";
 
 export interface BootstrapOptions {
   /** Superuser connection to the target database. */
   adminUrl: string;
   ownerPassword: string;
   appPassword: string;
+  /** The QR ordering app's role (apps/guest, decision D1). */
+  guestPassword: string;
   timezone?: string;
 }
 
@@ -15,10 +18,29 @@ export interface BootstrapOptions {
  * Idempotently creates the database roles (CLAUDE.md: RLS as defence in depth):
  * - pos_owner owns the schema and runs migrations and seeds;
  * - pos_app is what web, realtime and worker connect as. It is not a superuser,
- *   cannot bypass RLS and owns nothing except the pg-boss schema.
+ *   cannot bypass RLS and owns nothing except the pg-boss schema;
+ * - pos_guest is what the QR ordering app (apps/guest) connects as. Migration
+ *   0013 grants it the menu, its own table's order and two inserts, nothing else.
  * Passwords are (re)applied on every run so rotating them in .env takes effect.
  * They are passed as bind parameters and quoted with format(%L), never concatenated.
  */
+/**
+ * Roles are shared by every database in the cluster. Test suites bootstrap sibling
+ * databases in parallel, and two ALTER ROLE on the same role at once can fail with
+ * "tuple concurrently updated" (XX000): try again a few times.
+ */
+async function retryConcurrent<T>(fn: () => Promise<T>, attempts = 5): Promise<T> {
+  for (let i = 1; ; i++) {
+    try {
+      return await fn();
+    } catch (e) {
+      const concurrent = e instanceof Error && /tuple concurrently updated/.test(e.message);
+      if (!concurrent || i >= attempts) throw e;
+      await new Promise((r) => setTimeout(r, 50 * i));
+    }
+  }
+}
+
 export async function bootstrapDatabase(opts: BootstrapOptions): Promise<void> {
   const sql = postgres(opts.adminUrl, { max: 1, onnotice: () => {} });
   /** Runs a query expected to return exactly one row. */
@@ -31,6 +53,7 @@ export async function bootstrapDatabase(opts: BootstrapOptions): Promise<void> {
     for (const [role, password] of [
       [OWNER_ROLE, opts.ownerPassword],
       [APP_ROLE, opts.appPassword],
+      [GUEST_ROLE, opts.guestPassword],
     ] as const) {
       const { exists } = await one(
         sql<
@@ -43,7 +66,7 @@ export async function bootstrapDatabase(opts: BootstrapOptions): Promise<void> {
           ${verb + " role %I with login nosuperuser nocreaterole nocreatedb nobypassrls password %L"},
           ${role}::text, ${password}::text) as stmt`,
       );
-      await sql.unsafe(stmt);
+      await retryConcurrent(() => sql.unsafe(stmt));
     }
 
     const { db, tz } = await one(
@@ -56,6 +79,8 @@ export async function bootstrapDatabase(opts: BootstrapOptions): Promise<void> {
       revoke create on schema public from public;
       grant connect, temporary on database ${db} to ${APP_ROLE};
       grant usage on schema public to ${APP_ROLE};
+      grant connect on database ${db} to ${GUEST_ROLE};
+      grant usage on schema public to ${GUEST_ROLE};
       create schema if not exists pgboss authorization ${APP_ROLE};
     `);
     await sql.unsafe(tz);

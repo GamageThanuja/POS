@@ -12,6 +12,8 @@
     "APP_*",
     "SESSION_SECRET",
     "PIN_PEPPER",
+    "QR_TOKEN_SECRET",
+    "GUEST_*",
     "DEFAULT_*",
     "UPLOADS_DIR",
     "REALTIME_*",

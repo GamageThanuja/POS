@@ -1,0 +1,148 @@
+@import "tailwindcss";
+
+/* The owner palette, shared with the POS (apps/web/src/app/globals.css). Guests get light mode. */
+:root {
+  --radius: 0.625rem;
+  --snow: #fafafa;
+  --smoke: #f7f7f7;
+  --silver: #dddddd;
+  --mist-blue: #a2c3d3;
+  --sky: #1e97cc;
+  --deep: color-mix(in oklab, var(--sky) 32%, black);
+
+  --background: var(--snow);
+  --foreground: var(--deep);
+  --card: #ffffff;
+  --card-foreground: var(--deep);
+  --popover: #ffffff;
+  --popover-foreground: var(--deep);
+  --primary: var(--sky);
+  --primary-foreground: #ffffff;
+  --secondary: var(--smoke);
+  --secondary-foreground: var(--deep);
+  --muted: var(--smoke);
+  --muted-foreground: color-mix(in oklab, var(--deep) 62%, white);
+  --accent: color-mix(in oklab, var(--mist-blue) 30%, white);
+  --accent-foreground: var(--deep);
+  --destructive: #b42318;
+  --border: var(--silver);
+  --input: var(--silver);
+  --ring: var(--sky);
+  --sidebar: var(--smoke);
+  --sidebar-foreground: var(--deep);
+  --sidebar-accent: color-mix(in oklab, var(--mist-blue) 30%, white);
+  --sidebar-border: var(--silver);
+  --ink: var(--sky);
+  --ink-foreground: #ffffff;
+  --brand: var(--sky);
+  --brand-soft: color-mix(in oklab, var(--mist-blue) 40%, white);
+  --busy: var(--deep);
+  --busy-foreground: var(--snow);
+}
+
+@theme inline {
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-ink: var(--ink);
+  --color-ink-foreground: var(--ink-foreground);
+  --color-brand: var(--brand);
+  --color-brand-soft: var(--brand-soft);
+  --color-busy: var(--busy);
+  --color-busy-foreground: var(--busy-foreground);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground antialiased;
+  }
+}
+
+/* Owner 2026-12-11: small, lively motion. Respects reduced motion. */
+@keyframes toast-pop {
+  from {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes sheet-up {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: none;
+  }
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes cart-bump {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  40% {
+    transform: scale(1.22);
+  }
+}
+.toast-pop {
+  animation: toast-pop 0.2s ease-out;
+}
+.sheet-up {
+  animation: sheet-up 0.22s ease-out;
+}
+.fade-in {
+  animation: fade-in 0.15s ease-out;
+}
+.cart-bump {
+  animation: cart-bump 0.35s ease-out;
+}
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .toast-pop,
+  .sheet-up,
+  .fade-in,
+  .cart-bump {
+    animation: none;
+  }
+}

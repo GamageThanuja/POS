@@ -55,13 +55,13 @@ export function sessionAuthenticator(sql: postgres.Sql): Authenticate {
         where s.id = ${found.session_id} and s.revoked_at is null and s.expires_at > now()
           and d.token_hash = ${sha256(deviceToken)} and d.status = 'active' and u.status = 'active'`;
       if (!row) return null;
-      // Only kitchen staff on a kitchen screen skip the idle check (same rule as the web app).
-      if (!(row.kind === "kds" && row.role === "kitchen")) {
+      // Kitchen staff skip the idle check (same rule as the web app's exemptFromIdle).
+      if (row.role !== "kitchen") {
         const [setting] = await tx<{ idle: number | null }[]>`
           select (value->>'idleLockSeconds')::int as idle from settings
           where outlet_id = ${row.outlet_id} and key = 'ordering' and effective_from <= now()
           order by effective_from desc limit 1`;
-        if (row.idle_s > (setting?.idle ?? 120) + IDLE_GRACE_SECONDS) return null;
+        if (row.idle_s > (setting?.idle ?? 900) + IDLE_GRACE_SECONDS) return null;
       }
       const principal: Principal = {
         kind: row.kind === "kds" ? "kds" : "staff",

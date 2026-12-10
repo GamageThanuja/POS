@@ -2,7 +2,6 @@ import { sql } from "drizzle-orm";
 import {
   boolean,
   check,
-  customType,
   index,
   integer,
   jsonb,
@@ -13,11 +12,9 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
-import { enumCheck, idColumn, money, rate, tenantId, timestamps } from "./common";
+import { bytea, enumCheck, idColumn, money, rate, tenantId, timestamps } from "./common";
 
 /** Outlets, registers, stations, people, devices, sessions, approvals, audit (URS §3). */
-
-const bytea = customType<{ data: Buffer }>({ dataType: () => "bytea" });
 
 export const outlets = pgTable(
   "outlets",
@@ -152,6 +149,9 @@ export const users = pgTable(
     /** Back-office login (Phase 2). */
     email: text(),
     passwordHash: text(),
+    /** Failed back-office passwords in a row; 5 lock the login for 15 minutes (P2-QR). */
+    passwordFailures: integer().notNull().default(0),
+    passwordLockedUntil: timestamp({ withTimezone: true }),
     deactivatedAt: timestamp({ withTimezone: true }),
     ...timestamps,
   },

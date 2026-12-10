@@ -100,7 +100,7 @@ describe.skipIf(!enabled)("M2 auth (integration)", () => {
       expect(r.status).toBe(200);
       expect(r.json).toMatchObject({
         user: { name: "Kasun Jayawardena", role: "cashier" },
-        idleLockSeconds: 120,
+        idleLockSeconds: 900,
       });
       expect(r.setCookies[0]).toMatch(
         /^pos_session=.+; Path=\/; HttpOnly; Secure; SameSite=Strict$/,
@@ -214,7 +214,7 @@ describe.skipIf(!enabled)("M2 auth (integration)", () => {
       expect(a!.after.reason).toBe("idle");
     });
 
-    it("ends an idle session on the server, except on a kitchen display", async () => {
+    it("ends an idle session on the server, except for kitchen staff (owner 2026-12-11)", async () => {
       const tablet = new TestClient();
       await tablet.enrol();
       await tablet.setKind("tablet");
@@ -223,14 +223,31 @@ describe.skipIf(!enabled)("M2 auth (integration)", () => {
       await kds.enrol();
       await kds.setKind("kds");
       await kds.login(KITCHEN);
-      for (const c of [tablet, kds]) {
-        await q(sql`update sessions set last_seen_at = now() - interval '10 minutes'
+      // Since POS1 a browser enrols as a terminal; kitchen staff there go to /kds.
+      const terminal = new TestClient();
+      await terminal.enrol();
+      expect((await terminal.login(KITCHEN)).json.idleLockSeconds).toBeNull();
+      for (const c of [tablet, kds, terminal]) {
+        await q(sql`update sessions set last_seen_at = now() - interval '20 minutes'
                     where device_id = ${await deviceId(c)} and revoked_at is null`);
       }
       expect((await tablet.call(routes.session, "/api/auth/session")).status).toBe(401);
       const k = await kds.call(routes.session, "/api/auth/session");
       expect(k.status).toBe(200);
       expect(k.json.idleLockSeconds).toBeNull();
+      expect((await terminal.call(routes.session, "/api/auth/session")).status).toBe(200);
+    });
+
+    it("locks a POS after 15 minutes without a request, not before (owner 2026-12-11)", async () => {
+      const c = new TestClient();
+      await c.enrol();
+      expect((await c.login(WAITER)).json.idleLockSeconds).toBe(900);
+      await q(sql`update sessions set last_seen_at = now() - interval '14 minutes'
+                  where device_id = ${await deviceId(c)} and revoked_at is null`);
+      expect((await c.call(routes.session, "/api/auth/session")).status).toBe(200);
+      await q(sql`update sessions set last_seen_at = now() - interval '17 minutes'
+                  where device_id = ${await deviceId(c)} and revoked_at is null`);
+      expect((await c.call(routes.session, "/api/auth/session")).status).toBe(401);
     });
 
     it("ends a session at its absolute expiry and when the device is revoked", async () => {
@@ -461,12 +478,12 @@ describe.skipIf(!enabled)("M2 auth (integration)", () => {
       expect((await c.login(WAITER)).status).toBe(423);
     });
 
-    it("#5 only kitchen staff on a kitchen screen skip the idle lock", async () => {
+    it("#5 only kitchen staff skip the idle lock, also on a kitchen screen", async () => {
       const kds = new TestClient();
       await kds.enrol();
       await kds.setKind("kds");
-      expect((await kds.login(MANAGER)).json.idleLockSeconds).toBe(120);
-      await q(sql`update sessions set last_seen_at = now() - interval '10 minutes'
+      expect((await kds.login(MANAGER)).json.idleLockSeconds).toBe(900);
+      await q(sql`update sessions set last_seen_at = now() - interval '20 minutes'
                   where device_id = ${await deviceId(kds)} and revoked_at is null`);
       expect((await kds.call(routes.session, "/api/auth/session")).status).toBe(401);
       const actions = await auditActions(await deviceId(kds));

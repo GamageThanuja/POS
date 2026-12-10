@@ -56,9 +56,14 @@ export function auditActor(s: SessionCtx): AuditActor {
   };
 }
 
-/** KDS screens stay up all service (M6), but only for kitchen staff (review fix 5). */
-export function exemptFromIdle(kind: DeviceKind, role: Role): boolean {
-  return kind === "kds" && role === "kitchen";
+/**
+ * The kitchen monitor stays up all service (M6). Owner 2026-12-11: kitchen staff
+ * never time out, on any device (since POS1 every browser enrols as a terminal and
+ * kitchen staff land on /kds). Anyone else still locks, also on a KDS device
+ * (review fix 5).
+ */
+export function exemptFromIdle(_kind: DeviceKind, role: Role): boolean {
+  return role === "kitchen";
 }
 
 /**

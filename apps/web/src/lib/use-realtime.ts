@@ -69,6 +69,10 @@ export function useRealtime(url: string | null) {
         case "item.availability":
           touch(["menu"], ["kds"]);
           break;
+        case "qr.updated":
+          // P2-QR: a guest's order or call; loading the list also sends queued rounds.
+          touch(["qr"]);
+          break;
         default:
           break;
       }

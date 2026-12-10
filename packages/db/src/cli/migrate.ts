@@ -13,6 +13,7 @@ await bootstrapDatabase({
   adminUrl: env.ADMIN_DATABASE_URL,
   ownerPassword: env.DB_OWNER_PASSWORD,
   appPassword: env.DB_APP_PASSWORD,
+  guestPassword: env.DB_GUEST_PASSWORD,
 });
 log.info("roles bootstrapped");
 await runMigrations(env.MIGRATION_DATABASE_URL);

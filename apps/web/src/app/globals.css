@@ -134,7 +134,7 @@
     size: 80mm auto;
     margin: 4mm;
   }
-  body * {
+  body:has(.print-area) * {
     visibility: hidden;
   }
   .print-area,
@@ -147,6 +147,22 @@
     width: 72mm;
     border: 0;
     padding: 0;
+  }
+}
+
+/* Back office QR cards: one A6 card per page (P2-QR; Gotenberg PDFs come with P2-3). */
+@page qr-card {
+  size: A6 portrait;
+  margin: 8mm;
+}
+@media print {
+  .qr-cards .qr-card {
+    page: qr-card;
+    break-after: page;
+    border: 0;
+    box-shadow: none;
+    min-height: 120mm;
+    justify-content: center;
   }
 }
 

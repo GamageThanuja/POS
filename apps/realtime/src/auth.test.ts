@@ -21,7 +21,7 @@ describe.skipIf(!adminBase)("socket handshake authentication (integration)", () 
     await owner.begin(async (tx) => {
       await tx`select set_config('app.tenant_id', ${SEED_TENANT_ID}, true)`;
       const [station] = await tx<{ id: string }[]>`select id from stations order by code limit 1`;
-      // The idle exemption is for kitchen staff on a kitchen screen only.
+      // Kitchen staff are exempt from the idle check (owner 2026-12-11), waiters are not.
       const [user] = await tx<{ id: string }[]>`
         select u.id from users u join roles r on r.id = u.role_id
         where u.status = 'active' and r.code = ${kind === "kds" ? "kitchen" : "waiter"} limit 1`;
@@ -74,7 +74,7 @@ describe.skipIf(!adminBase)("socket handshake authentication (integration)", () 
   it("refuses an idle staff session but keeps a kitchen screen connected", async () => {
     await owner.begin(async (tx) => {
       await tx`select set_config('app.tenant_id', ${SEED_TENANT_ID}, true)`;
-      await tx`update sessions set last_seen_at = now() - interval '10 minutes'`;
+      await tx`update sessions set last_seen_at = now() - interval '20 minutes'`;
     });
     expect(await auth(handshake(`pos_device=${tok("a")}; pos_session=${tok("b")}`))).toBeNull();
     expect(await auth(handshake(`pos_device=${tok("c")}; pos_session=${tok("d")}`))).not.toBeNull();

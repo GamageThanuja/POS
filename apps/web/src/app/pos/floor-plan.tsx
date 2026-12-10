@@ -5,6 +5,7 @@ import { Button } from "@pos/ui/components/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@pos/ui/components/dialog";
 import { useState } from "react";
 import { rs } from "@/lib/format";
+import { useQrList } from "./qr-inbox";
 
 export type FloorMode =
   | { kind: "open" }
@@ -127,6 +128,11 @@ export function FloorPlan({
   const [mine, setMine] = useState(false);
   const [seating, setSeating] = useState<PosTable | null>(null);
   const [chosen, setChosen] = useState<PosTable[]>([]);
+  const qrList = useQrList();
+  const qr = new Set([
+    ...(qrList.data?.orders ?? []).map((o) => o.tableId),
+    ...(qrList.data?.calls ?? []).map((c) => c.tableId),
+  ]);
   const area = areas.find((a) => a.id === areaId) ?? areas[0];
   const visible = (area?.tables ?? []).filter((t) => !mine || t.order?.waiterId === userId);
   const ownOrder = mode.kind === "open" ? null : mode.orderId;
@@ -166,6 +172,8 @@ export function FloorPlan({
 
   const tableButton = (t: PosTable) => {
     const own = isOwn(t);
+    // P2-QR: a guest's order or call waits at this table.
+    const qrWaiting = qr.has(t.id);
     const picked = chosen.some((x) => x.id === t.id);
     // The order's own tables read as taken even while the cached floor still says free.
     const status = own && t.status === "free" ? "occupied" : t.status;
@@ -177,14 +185,26 @@ export function FloorPlan({
         type="button"
         disabled={own}
         aria-pressed={mode.kind === "merge" ? picked : undefined}
-        aria-label={`Table ${t.name}, ${own ? "This order" : STATUS_LABEL[t.status]}${kitchen ? `, ${FLOOR_KITCHEN_LABEL[kitchen]}` : ""}${t.linkedTo ? `, joined to ${t.linkedTo}` : ""}${t.order ? `, Rs. ${rs(t.order.totalMinor)}` : ""}`}
+        aria-label={`Table ${t.name}, ${own ? "This order" : STATUS_LABEL[t.status]}${kitchen ? `, ${FLOOR_KITCHEN_LABEL[kitchen]}` : ""}${t.linkedTo ? `, joined to ${t.linkedTo}` : ""}${t.order ? `, Rs. ${rs(t.order.totalMinor)}` : ""}${qrWaiting ? ", QR waiting" : ""}`}
         onClick={() => tap(t)}
         className={`flex h-44 flex-col rounded-2xl border-2 p-3 text-left shadow-sm transition hover:shadow-md active:scale-[0.97] disabled:opacity-70 ${STATUS_CLASS[status]} ${
           picked ? "ring-brand ring-4 ring-offset-2" : ""
-        } ${kitchen === "ready" && !picked ? "ring-4 ring-emerald-500 ring-offset-2" : ""} ${own ? "outline-brand outline-2 outline-offset-2 outline-dashed" : ""}`}
+        } ${kitchen === "ready" && !picked ? "ring-4 ring-emerald-500 ring-offset-2" : ""} ${
+          qrWaiting && !picked ? "ring-destructive ring-4 ring-offset-2" : ""
+        } ${own ? "outline-brand outline-2 outline-offset-2 outline-dashed" : ""}`}
       >
         <span className="flex items-start justify-between gap-2">
-          <span className="text-2xl leading-none font-bold">{t.name}</span>
+          <span className="flex items-center gap-1 text-2xl leading-none font-bold">
+            {t.name}
+            {qrWaiting && (
+              <span
+                className="bg-destructive rounded px-1 text-xs text-white"
+                data-testid="table-qr"
+              >
+                QR
+              </span>
+            )}
+          </span>
           <span className="rounded-full bg-current/10 px-2 py-0.5 text-xs font-semibold">
             {own
               ? "This order"

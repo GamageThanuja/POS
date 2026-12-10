@@ -13,6 +13,7 @@ import { StallSelect } from "@/components/stall-select";
 import { api } from "@/lib/api-client";
 import { hhmm } from "@/lib/format";
 import { useRealtime } from "@/lib/use-realtime";
+import { useQrRelay } from "../pos/qr-inbox";
 import { useStoredChoice } from "@/lib/use-stored-choice";
 
 /**
@@ -34,6 +35,8 @@ export function KdsScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
   const { session, lock } = useSession();
   const qc = useQueryClient();
   useRealtime(realtimeUrl);
+  // Queued QR rounds are sent when a staff screen loads the QR list (P2-QR).
+  useQrRelay();
   const csrf = session.csrfToken;
 
   const [stationId, chooseStation] = useStoredChoice(STATION_KEY);

@@ -89,6 +89,8 @@ export const settingsSchemas = {
     qrOrdering: z.boolean(),
     onlineBooking: z.boolean(),
   }),
+  /** QR ordering (P2-QR, decision D2): the first order of a seating always waits for a waiter. */
+  qr: z.object({ approveEveryRound: z.boolean() }),
 } as const;
 
 export type SettingsKey = keyof typeof settingsSchemas;

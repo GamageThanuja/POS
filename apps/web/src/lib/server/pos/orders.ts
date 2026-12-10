@@ -46,6 +46,13 @@ import { loadAddonGroups, loadCombos } from "./menu";
  * with 409 and the screen reloads (CLAUDE.md rule 15).
  */
 
+/** Who an order change is done by: the session user, or the waiter credited with a QR round. */
+export interface Actor {
+  outletId: string;
+  userId: string;
+}
+export const actorOf = (s: SessionCtx): Actor => ({ outletId: s.outletId, userId: s.user.id });
+
 export const notFound = (what = "Order") => new HttpError(404, "not_found", `${what} not found`);
 
 // ── Business day ───────────────────────────────────────────────────────────
@@ -178,7 +185,7 @@ async function checkOpenItem(
  * price list. A combo comes back as its priced line followed by one line per
  * component (price 0, own station); an open item is taken as entered (FR-ORD-23).
  */
-async function resolveLines(
+export async function resolveLines(
   tx: Transaction,
   outletId: string,
   type: OrderType,
@@ -304,17 +311,18 @@ async function resolveLines(
  * Saves the lines as a new round, sent (FR-ORD-03), with one kitchen ticket
  * per station for the KDS (FR-KIT-01, -02). All courses fire at once for now.
  */
-async function sendRound(
+export async function sendRound(
   tx: Transaction,
-  s: SessionCtx,
+  a: Actor,
   order: { id: string; label: string },
   lines: readonly ResolvedLine[],
-): Promise<number> {
+  source: "staff" | "qr" = "staff",
+): Promise<{ id: string; number: number }> {
   const [round] = await tx.execute<{ id: string; number: number }>(sql`
-    insert into order_rounds (tenant_id, order_id, number, sent_by, created_by, updated_by)
+    insert into order_rounds (tenant_id, order_id, number, sent_by, source, created_by, updated_by)
     values (app_tenant_id(), ${order.id},
             (select coalesce(max(number), 0) + 1 from order_rounds where order_id = ${order.id}),
-            ${s.user.id}, ${s.user.id}, ${s.user.id})
+            ${a.userId}, ${source}, ${a.userId}, ${a.userId})
     returning id, number`);
   const [sortRow] = await tx.execute<{ n: number }>(
     sql`select coalesce(max(sort), 0)::int as n from order_lines where order_id = ${order.id}`,
@@ -328,28 +336,28 @@ async function sendRound(
                                status, note, is_open_item, added_by, sent_at, sort, created_by, updated_by)
       values (${l.id}, app_tenant_id(), ${order.id}, ${round!.id}, ${l.itemId}, ${l.parentLineId}, ${l.name},
               ${l.ticketName}, ${l.stationId}, ${l.courseId}, ${l.taxGroupId}, ${l.reportGroup}, ${l.quantity},
-              ${l.unitPriceMinor}, 'sent', ${l.note}, ${l.isOpenItem}, ${s.user.id}, now(), ${sort},
-              ${s.user.id}, ${s.user.id})`);
-    for (const a of l.addons) {
+              ${l.unitPriceMinor}, 'sent', ${l.note}, ${l.isOpenItem}, ${a.userId}, now(), ${sort},
+              ${a.userId}, ${a.userId})`);
+    for (const ad of l.addons) {
       await tx.execute(sql`
         insert into order_line_addons (tenant_id, line_id, option_id, group_name, name, price_minor, created_by, updated_by)
-        values (app_tenant_id(), ${l.id}, ${a.optionId}, ${a.groupName}, ${a.name}, ${a.priceMinor}, ${s.user.id}, ${s.user.id})`);
+        values (app_tenant_id(), ${l.id}, ${ad.optionId}, ${ad.groupName}, ${ad.name}, ${ad.priceMinor}, ${a.userId}, ${a.userId})`);
     }
   }
   await createTickets(
     tx,
-    s,
+    a,
     order,
     round!.id,
     round!.number === 1 ? "new" : "addon",
     lines.map((l) => ({ id: l.id, stationId: l.stationId, quantity: l.quantity })),
   );
-  return round!.number;
+  return round!;
 }
 
 export async function createTickets(
   tx: Transaction,
-  s: SessionCtx,
+  a: Actor,
   order: { id: string; label: string },
   roundId: string | null,
   kind: "new" | "addon" | "cancel" | "moved",
@@ -363,7 +371,7 @@ export async function createTickets(
   // FR-KIT-14: a station set to accept automatically (the Bar), or an outlet that
   // doesn't ask for acceptance, starts its cards at Cooking.
   const cooking = kind === "new" || kind === "addon";
-  const ordering = cooking ? await getSetting(tx, s.outletId, "ordering") : undefined;
+  const ordering = cooking ? await getSetting(tx, a.outletId, "ordering") : undefined;
   const autoStations = new Set(
     cooking && byStation.size > 0
       ? (
@@ -379,14 +387,14 @@ export async function createTickets(
     const [ticket] = await tx.execute<{ id: string }>(sql`
       insert into kitchen_tickets (tenant_id, outlet_id, order_id, station_id, round_id, kind, table_label,
                                    status, accepted_by, accepted_at, created_by, updated_by)
-      values (app_tenant_id(), ${s.outletId}, ${order.id}, ${stationId}, ${roundId}, ${kind}, ${order.label},
-              ${auto ? "cooking" : "new"}, ${auto ? s.user.id : null}, ${auto ? sql`now()` : null},
-              ${s.user.id}, ${s.user.id})
+      values (app_tenant_id(), ${a.outletId}, ${order.id}, ${stationId}, ${roundId}, ${kind}, ${order.label},
+              ${auto ? "cooking" : "new"}, ${auto ? a.userId : null}, ${auto ? sql`now()` : null},
+              ${a.userId}, ${a.userId})
       returning id`);
     for (const l of stationLines) {
       await tx.execute(sql`
         insert into kitchen_ticket_lines (tenant_id, ticket_id, order_line_id, quantity, status, created_by, updated_by)
-        values (app_tenant_id(), ${ticket!.id}, ${l.id}, ${l.quantity}, ${kind === "cancel" ? "voided" : "pending"}, ${s.user.id}, ${s.user.id})`);
+        values (app_tenant_id(), ${ticket!.id}, ${l.id}, ${l.quantity}, ${kind === "cancel" ? "voided" : "pending"}, ${a.userId}, ${a.userId})`);
     }
   }
 }
@@ -494,7 +502,7 @@ export async function createOrder(
     table_name: table?.name ?? null,
     customer_name: customerName,
   });
-  await sendRound(tx, s, { id: orderId, label }, lines);
+  await sendRound(tx, actorOf(s), { id: orderId, label }, lines);
   await writeAudit(tx, auditActor(s), {
     action: "order.created",
     entityType: "order",
@@ -503,6 +511,44 @@ export async function createOrder(
     after: { number, type: input.type, table: table?.name ?? null, lines: lines.length },
   });
   return orderId;
+}
+
+/**
+ * The open order of a table, or a new dine-in order on it when the table is free
+ * (owner 2026-12-11: accepting a guest's QR order seats the table). Locks the
+ * table, so two accepts at once share one order. The new order has no lines yet.
+ */
+export async function openTableOrder(
+  tx: Transaction,
+  a: Actor,
+  tableId: string,
+): Promise<{ id: string; created: boolean; number: number | null }> {
+  const [t] = await tx.execute<{ status: string; current_order_id: string | null }>(sql`
+    select status, current_order_id from dining_tables
+    where id = ${tableId} and outlet_id = ${a.outletId} and archived_at is null
+    for update`);
+  if (!t) throw notFound("Table");
+  if (t.current_order_id) return { id: t.current_order_id, created: false, number: null };
+  if (t.status !== "free") throw conflict("This table isn't free. Open it from the floor plan.");
+
+  const dayId = await openDay(tx, a.outletId, a.userId);
+  const ordering = await getSetting(tx, a.outletId, "ordering");
+  const [seq] = await tx.execute<{ n: number }>(
+    sql`select app_next_number(${dayId}, 'order') as n`,
+  );
+  const number = orderNumber(ordering?.orderNumberStart ?? 1, seq!.n);
+  const priceListId = await priceListFor(tx, a.outletId, "dine_in");
+  const [row] = await tx.execute<{ id: string }>(sql`
+    insert into orders (tenant_id, outlet_id, business_day_id, number, type, status, table_id,
+                        waiter_id, price_list_id, delivery_charge_minor, created_by, updated_by)
+    values (app_tenant_id(), ${a.outletId}, ${dayId}, ${number}, 'dine_in', 'open', ${tableId},
+            ${a.userId}, ${priceListId}, 0, ${a.userId}, ${a.userId})
+    returning id`);
+  await tx.execute(sql`
+    update dining_tables set status = 'occupied', current_order_id = ${row!.id},
+           version = version + 1, updated_by = ${a.userId}
+    where id = ${tableId}`);
+  return { id: row!.id, created: true, number };
 }
 
 export type LockedOrder = {
@@ -526,7 +572,7 @@ export type LockedOrder = {
  */
 export async function lockOrder(
   tx: Transaction,
-  s: SessionCtx,
+  s: Pick<SessionCtx, "outletId">,
   orderId: string,
   version: number | null,
   opts: { split?: boolean } = {},
@@ -560,15 +606,16 @@ export async function lockOrder(
  * Records a change to the order. A printed pre-bill no longer matches it
  * (FR-BIL-01), so the order and its table go back to open / occupied.
  */
-export async function bumpVersion(tx: Transaction, s: SessionCtx, orderId: string) {
+export async function bumpVersion(tx: Transaction, s: SessionCtx | Actor, orderId: string) {
+  const userId = "user" in s ? s.user.id : s.userId;
   const [o] = await tx.execute<{ was: string; table_id: string | null }>(sql`
-    update orders o set version = o.version + 1, updated_by = ${s.user.id},
+    update orders o set version = o.version + 1, updated_by = ${userId},
            status = case when o.status = 'bill_printed' then 'open' else o.status end
     from orders old where o.id = ${orderId} and old.id = o.id
     returning old.status as was, o.table_id`);
   if (o?.was === "bill_printed" && o.table_id)
     await tx.execute(sql`
-      update dining_tables set status = 'occupied', version = version + 1, updated_by = ${s.user.id}
+      update dining_tables set status = 'occupied', version = version + 1, updated_by = ${userId}
       where current_order_id = ${orderId} and status = 'bill_printed'`);
 }
 
@@ -593,7 +640,7 @@ export async function addLines(
     sql`select price_list_id from orders where id = ${orderId}`,
   );
   const lines = await resolveLines(tx, s.outletId, o.type, pl?.price_list_id ?? null, input.lines);
-  const round = await sendRound(tx, s, { id: o.id, label: orderLabel(o) }, lines);
+  const round = (await sendRound(tx, actorOf(s), { id: o.id, label: orderLabel(o) }, lines)).number;
   await bumpVersion(tx, s, o.id);
   await writeAudit(tx, auditActor(s), {
     action: "order.round_sent",
@@ -699,7 +746,7 @@ async function recordVoid(
   // The kitchen sees a CANCEL ticket for what it was already sent (FR-KIT-05).
   await createTickets(
     tx,
-    s,
+    actorOf(s),
     { id: o.id, label: orderLabel(o) },
     null,
     "cancel",

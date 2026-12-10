@@ -64,6 +64,8 @@ export const diningTables = pgTable(
     bookable: boolean().notNull().default(true),
     /** QR ordering (Phase 2). */
     qrEnabled: boolean().notNull().default(false),
+    /** Part of the signed QR token; rotating the QR bumps it and the old card stops working. */
+    qrTokenVersion: integer().notNull().default(1),
     status: text().notNull().default("free"),
     currentOrderId: uuid().references((): AnyPgColumn => orders.id),
     version: integer().notNull().default(1),

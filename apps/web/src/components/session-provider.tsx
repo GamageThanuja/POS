@@ -1,6 +1,7 @@
 "use client";
 
 import type { SessionInfo } from "@pos/contracts/auth";
+import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import {
   createContext,
@@ -35,8 +36,31 @@ const HEARTBEAT_MS = 30_000;
 export const LOCK_EVENT = "pos:lock";
 
 /**
+ * True from the moment the device starts locking until the next session's
+ * provider mounts. Polls check it, so a screen that finishes loading during the
+ * logout doesn't reach the server with the session being ended.
+ */
+let ending = false;
+export const sessionEnding = () => ending;
+
+/**
+ * Resolves once no query is fetching. Driven by the query cache's own events, not
+ * timers, so it also settles under a test's fake clock.
+ */
+function fetchesSettled(qc: QueryClient): Promise<void> {
+  if (qc.isFetching() === 0) return Promise.resolve();
+  return new Promise((resolve) => {
+    const unsubscribe = qc.getQueryCache().subscribe(() => {
+      if (qc.isFetching() > 0) return;
+      unsubscribe();
+      resolve();
+    });
+  });
+}
+
+/**
  * Holds the signed-in user and locks the device after the idle time
- * (FR-USR-02, default 2 minutes) so the next waiter can enter their PIN.
+ * (FR-USR-02, 15 minutes since owner 2026-12-11) so the next waiter can enter their PIN.
  */
 export function SessionProvider({
   initial,
@@ -46,14 +70,21 @@ export function SessionProvider({
   children: ReactNode;
 }) {
   const router = useRouter();
+  const qc = useQueryClient();
   const locking = useRef(false);
+  useEffect(() => {
+    ending = false;
+  }, [initial.csrfToken]);
 
   const lock = useCallback(
     async (reason: "manual" | "idle" = "manual") => {
       if (locking.current) return;
       locking.current = true;
+      ending = true;
       // Live updates stop first, so nothing refetches with the ended session.
       window.dispatchEvent(new Event(LOCK_EVENT));
+      // A poll already on its way would otherwise reach the server after the logout.
+      await fetchesSettled(qc);
       try {
         await api("/api/auth/logout", { body: { reason }, csrf: initial.csrfToken });
       } catch {
@@ -62,7 +93,7 @@ export function SessionProvider({
       router.replace("/login");
       router.refresh();
     },
-    [initial.csrfToken, router],
+    [initial.csrfToken, qc, router],
   );
 
   useEffect(() => {

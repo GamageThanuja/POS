@@ -44,6 +44,7 @@ describe.skipIf(!adminUrl)("pnpm cli (integration)", () => {
         MIGRATION_DATABASE_URL: ownerUrl,
         DB_OWNER_PASSWORD: "x",
         DB_APP_PASSWORD: "x",
+        DB_GUEST_PASSWORD: "x",
         PIN_PEPPER: TEST_PEPPER,
       },
       db: handle.db,

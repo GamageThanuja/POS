@@ -29,7 +29,8 @@ export async function getAuthSettings(
   return (await getSetting(tx, outletId, "auth")) ?? DEFAULT_AUTH_SETTINGS;
 }
 
-/** FR-USR-02: default 2 minutes. */
+/** FR-USR-02: the idle lock. Owner 2026-12-11: 15 minutes. */
+export const DEFAULT_IDLE_LOCK_SECONDS = 900;
 export async function getIdleLockSeconds(tx: Transaction, outletId: string): Promise<number> {
-  return (await getSetting(tx, outletId, "ordering"))?.idleLockSeconds ?? 120;
+  return (await getSetting(tx, outletId, "ordering"))?.idleLockSeconds ?? DEFAULT_IDLE_LOCK_SECONDS;
 }

@@ -5,6 +5,8 @@ Tick `[x]` when an item is done and tested. Each milestone ends with its **Defin
 
 ## Next steps
 
+- 2026-12-11 · **Phase 2 started** on branch `phase-2` (`docs/PROMPT_PHASE2.md`, `docs/PHASE2_DECISIONS.md`). Owner request **P2-QR** done (`docs/plans/P2-QR.md`): QR ordering in `apps/guest` (`/g`), the back-office login and its Floor plan & QR page (`/admin`), the POS's QR orders inbox. Waiting for owner review. Next: the rest of P2-0/P2-1 (owner TOTP, password resets, user management), then P2-3 floor-plan editor and Gotenberg PDF cards.
+
 - 2026-12-10 · **AUDIT1** done: kitchen status follows moved/merged lines, printer-only stations and old cards no longer block payment, void after a pre-bill closes the order. TODO ticks corrected for work done in POS1/POS2/RET1.
 
 - 2026-12-10 · Owner request **STALLS** done (`docs/plans/STALLS.md`): Food stall, Ice cream stall, Juice bar and Bar, each with its own menu and kitchen screen, sold on one bill. The kitchen screen has no toasts.
@@ -150,3 +152,25 @@ Tick `[x]` when an item is done and tested. Each milestone ends with its **Defin
 - [ ] Full quality audit (prompt §9) until green; `docs/QA_REPORT.md`
 - [ ] `README.md`, `docs/INSTALL.md`, `docs/PHASE2_NOTES.md`
 - [ ] Push `phase-1-pos`, open the PR
+
+## Phase 2 (docs/PROMPT_PHASE2.md; decisions docs/PHASE2_DECISIONS.md)
+
+### P2-QR — QR ordering and back-office QR cards (owner request 2026-12-11; docs/plans/P2-QR.md)
+
+- [x] Three folders: POS + kitchen in `apps/web`, back office `apps/web/src/app/admin` (`/admin`), guests `apps/guest` (`/g`)
+- [x] `pos_guest` database role with minimal grants and restrictive policies (migration 0013), isolation tests
+- [x] Signed, rotatable table QR tokens (`@pos/security/qr`)
+- [x] Back-office login: email + password (argon2id), lockout, `bo_session`, CSRF, audit (B1); dev logins in the seed
+- [ ] Owner TOTP, password resets and `pnpm cli user:reset-password` (B1, B3; P2-1)
+- [x] Back office · Floor plan & QR: QR ordering on/off, approve every round, per-table QR on/off, new QR, print one or all cards (A6, browser print)
+- [ ] QR cards as Gotenberg PDFs (B6; P2-3)
+- [x] Guest menu at `/g/t/<token>`: browse any time, order only while the table is open and QR is on (FR-QR-02, -03, -08)
+- [x] First order of a seating waits for the waiter; later rounds go straight to the kitchen (D2, FR-QR-04); owner 2026-12-11: every order waits by default
+- [x] Owner 2026-12-11: POS idle lock 15 minutes; the kitchen monitor never locks for kitchen staff
+- [x] Owner 2026-12-11: order from a free table; accepting opens the table; repeating POS alerts for calls and QR orders; compact guest app with cart icon
+- [x] Guest order status, running items total, Call waiter / Ask for the bill (FR-QR-05, -07)
+- [x] Limits: quantities, lines, 5 orders per table per 10 minutes, rate limits, 100 kB bodies (FR-QR-10)
+- [x] POS: QR inbox (approve / turn down / calls done), floor plan marks tables with something waiting
+- [ ] Read-only guest Socket.IO namespace (guests poll every 5 s for now)
+- [ ] Combo items on the QR menu
+- [ ] Table code (D3, off by default) and takeaway QR (D5)

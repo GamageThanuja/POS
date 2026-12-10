@@ -82,6 +82,45 @@ export function useReadyAlert(orders: readonly OpenOrderSummary[]) {
   return { ready, shown, hide: () => setShown(false) };
 }
 
+/**
+ * Top-centre column for the alerts that need someone to act (food ready, guests'
+ * calls and QR orders), so several never cover each other.
+ */
+export function AlertStack({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="fixed top-20 left-1/2 z-50 flex w-[min(26rem,calc(100vw-2rem))] -translate-x-1/2 flex-col gap-2">
+      {children}
+    </div>
+  );
+}
+
+/**
+ * Shows an alert now, again every `everyMs` while `key` is not empty, for
+ * `showMs` each time, and at once whenever something new joins it.
+ */
+export function useRepeatingAlert(key: string, everyMs: number, showMs: number) {
+  const [shown, setShown] = useState(false);
+  const seen = useRef<string[]>([]);
+  useEffect(() => {
+    const ids = key ? key.split(",") : [];
+    const fresh = ids.some((id) => !seen.current.includes(id));
+    seen.current = ids;
+    if (ids.length === 0) {
+      setShown(false);
+      return;
+    }
+    if (fresh) setShown(true);
+    const every = setInterval(() => setShown(true), everyMs);
+    return () => clearInterval(every);
+  }, [key, everyMs]);
+  useEffect(() => {
+    if (!shown) return;
+    const t = setTimeout(() => setShown(false), showMs);
+    return () => clearTimeout(t);
+  }, [shown, showMs]);
+  return shown;
+}
+
 /** The green "food is ready" alert; a tap opens the order, or the floor plan for several. */
 export function ReadyToast({
   orders,
@@ -92,7 +131,7 @@ export function ReadyToast({
 }) {
   const one = orders.length === 1 ? orders[0]! : null;
   return (
-    <div className="fixed top-20 left-1/2 z-50 w-[min(26rem,calc(100vw-2rem))] -translate-x-1/2">
+    <div>
       <button
         type="button"
         data-testid="ready-toast"
