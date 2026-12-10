@@ -4,16 +4,16 @@ import type { KdsCard, KdsView } from "@pos/contracts/kds";
 import { canRecall, cardTimer, unacceptedAlert } from "@pos/core/kitchen";
 import { Button } from "@pos/ui/components/button";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Ban, Check, ChefHat, LogOut, RotateCcw, Undo2 } from "lucide-react";
+import { Ban, Check, ChefHat, RotateCcw, Undo2 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { StallSelect } from "@/components/stall-select";
-import { UserStatus } from "@/components/user-status";
+import { AppHeader } from "@/components/app-header";
 import { useSession } from "@/components/session-provider";
-import { ThemeToggle } from "@/components/theme-toggle";
+import { StallSelect } from "@/components/stall-select";
 import { api } from "@/lib/api-client";
 import { hhmm } from "@/lib/format";
 import { useRealtime } from "@/lib/use-realtime";
+import { useStoredChoice } from "@/lib/use-stored-choice";
 
 /**
  * W9 · Kitchen display (docs/plans/M6.md; URS §7). One station at a time:
@@ -36,8 +36,7 @@ export function KdsScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
   useRealtime(realtimeUrl);
   const csrf = session.csrfToken;
 
-  const [stationId, setStationId] = useState<string | null>(null);
-  useEffect(() => setStationId(localStorage.getItem(STATION_KEY)), []);
+  const [stationId, chooseStation] = useStoredChoice(STATION_KEY);
   const kdsQ = useQuery({
     queryKey: ["kds", stationId],
     queryFn: () =>
@@ -76,11 +75,6 @@ export function KdsScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
     }
   };
 
-  const chooseStation = (id: string) => {
-    localStorage.setItem(STATION_KEY, id);
-    setStationId(id);
-  };
-
   const cards = view?.cards ?? [];
   const bySent = (a: KdsCard, b: KdsCard) => Date.parse(a.sentAt) - Date.parse(b.sentAt);
   // CANCEL and MOVED notices sit with the new orders until someone taps OK.
@@ -101,36 +95,40 @@ export function KdsScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
     <div className="flex h-dvh flex-col">
       {/* Owner 2026-12-10: the same header as the POS: board controls left, who and
           whether online in the middle, stall, theme and log out right. */}
-      <header className="border-brand bg-ink text-ink-foreground grid min-h-16 grid-cols-[1fr_auto_1fr] items-center gap-3 border-b-4 px-4 py-2">
-        <div className="flex flex-wrap items-center gap-3">
-          <ChefHat aria-hidden="true" className="size-7" />
-          <span className="text-2xl font-light tabular-nums">
-            {hhmm(new Date(serverNow).toISOString())}
-          </span>
-          <button
-            aria-pressed={showCompleted}
-            onClick={() => setShowCompleted((v) => !v)}
-            className="aria-pressed:bg-ink-foreground aria-pressed:text-ink h-11 rounded-lg border border-current/40 px-3 text-base font-medium"
-          >
-            {showCompleted ? "Back to orders" : `Completed ${completed.length}`}
-          </button>
-        </div>
-        <UserStatus />
-        <div className="flex items-center justify-end gap-3">
-          {view && view.stations.length > 1 && (
-            <StallSelect stalls={view.stations} value={view.station.id} onChange={chooseStation} />
-          )}
-          {session.user.role !== "kitchen" && (
-            <Button size="touch" variant="secondary" asChild>
-              <Link href="/">POS</Link>
-            </Button>
-          )}
-          <ThemeToggle />
-          <Button size="touch" variant="secondary" onClick={() => void lock("manual")}>
-            <LogOut aria-hidden="true" /> Log out
-          </Button>
-        </div>
-      </header>
+      <AppHeader
+        onLogOut={() => void lock("manual")}
+        left={
+          <>
+            <ChefHat aria-hidden="true" className="size-7" />
+            <span className="text-2xl font-light tabular-nums">
+              {hhmm(new Date(serverNow).toISOString())}
+            </span>
+            <button
+              aria-pressed={showCompleted}
+              onClick={() => setShowCompleted((v) => !v)}
+              className="aria-pressed:bg-ink-foreground aria-pressed:text-ink h-11 rounded-lg border border-current/40 px-3 text-base font-medium"
+            >
+              {showCompleted ? "Back to orders" : `Completed ${completed.length}`}
+            </button>
+          </>
+        }
+        right={
+          <>
+            {view && view.stations.length > 1 && (
+              <StallSelect
+                stalls={view.stations}
+                value={view.station.id}
+                onChange={chooseStation}
+              />
+            )}
+            {session.user.role !== "kitchen" && (
+              <Button size="touch" variant="secondary" asChild>
+                <Link href="/">POS</Link>
+              </Button>
+            )}
+          </>
+        }
+      />
 
       {kdsQ.isError && !view ? (
         <main className="flex flex-1 flex-col items-center justify-center gap-4 p-6">

@@ -6,7 +6,6 @@
   "exports": {
     ".": "./src/index.ts",
     "./schema": "./src/schema/index.ts",
-    "./migrate": "./src/tooling.ts",
     "./testing": "./src/testing/database.ts",
     "./seed-data": "./src/seeds/data.ts"
   },

@@ -37,11 +37,6 @@ export const timestamps = {
   updatedBy: uuid(),
 };
 
-/** Kept for code that predates the Phase 1 schema. */
-export const auditColumns = timestamps;
-export const moneyColumn = (name: string) => bigint(name, { mode: "bigint" });
-export const quantityColumn = (name: string) => numeric(name, { precision: 18, scale: 3 });
-
 /** `col IN ('a','b')` for CHECK constraints. Values are code constants, never user input. */
 export function oneOf(col: AnyPgColumn, values: readonly string[]): SQL {
   for (const v of values) {

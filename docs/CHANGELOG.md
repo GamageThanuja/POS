@@ -1,5 +1,12 @@
 # Changelog
 
+## CLEAN1: Code clean-up (2026-12-11)
+
+- **POS screen split up** (`apps/web/src/app/pos`): `pos-screen.tsx` keeps the state and the actions (1,739 → about 1,090 lines); what it shows moved to `order-lines.tsx` (kitchen chips, sent rounds, unsent lines, split parts), `order-totals.tsx` (totals, order-type band), `menu-panel.tsx` (categories, items, Send/Pay), `toasts.tsx` (toasts and the "food ready" alert with their timers) and `more-actions.ts` (the More list).
+- **Shared by the POS and the kitchen screen:** `components/app-header.tsx` (one header) and `lib/use-stored-choice.ts` (the stall or station a device remembers).
+- **Removed, unused:** `@pos/ui` badge, card, input, label and separator (and the two Radix packages only they used), the `@pos/db/migrate` export (`tooling.ts`), old schema helpers in `schema/common.ts`, and `docs/README-KIT.md` (set-up instructions for the starter kit, already done).
+- No behaviour change: all unit, integration and E2E tests pass unchanged.
+
 ## AUDIT1: Audit fixes (2026-12-10)
 
 - **Kitchen status follows the lines.** `kitchenOf` and `preparingOrders` (kds.ts) find kitchen cards through the lines on the order now, not the order that sent them. Lines moved to another table (FR-TBL-08) or merged (FR-TBL-07, -09) bring their cards along: the target order can't be paid while the moved dish is cooking, the source order isn't held by a dish it no longer has, and the ready alert follows the dish.

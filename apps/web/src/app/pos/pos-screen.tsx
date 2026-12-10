@@ -15,51 +15,33 @@ import { newId } from "@pos/core/id";
 import { discountPercent } from "@pos/core/order";
 import { Button } from "@pos/ui/components/button";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  BellRing,
-  Bike,
-  ChefHat,
-  CircleAlert,
-  CircleCheck,
-  LayoutGrid,
-  ListOrdered,
-  LogOut,
-  Menu,
-  Minus,
-  Plus,
-  Search,
-  ShoppingBag,
-  StickyNote,
-  Trash2,
-  UtensilsCrossed,
-  Wallet,
-} from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { LayoutGrid, ListOrdered, Plus } from "lucide-react";
+import { useMemo, useRef, useState } from "react";
+import { AppHeader } from "@/components/app-header";
 import { ApprovalCancelled, useApproval } from "@/components/approval";
 import { useSession } from "@/components/session-provider";
 import { StallSelect } from "@/components/stall-select";
-import { UserStatus } from "@/components/user-status";
 import { api, ApiClientError } from "@/lib/api-client";
 import { hhmm, rs } from "@/lib/format";
+import { useRealtime } from "@/lib/use-realtime";
+import { useStoredChoice } from "@/lib/use-stored-choice";
 import { AddonDialog } from "./addon-dialog";
 import { DeliveryDialog } from "./delivery-dialog";
-import { NoteDialog } from "./note-dialog";
-import { ThemeToggle } from "@/components/theme-toggle";
 import { FloorPlan, MoveItemsDialog, type FloorMode } from "./floor-plan";
-import { useRealtime } from "@/lib/use-realtime";
+import { CategoryRail, MenuItems, SendPayBar } from "./menu-panel";
 import {
   comboPriceFor,
   contextFromOrder,
   discountLabel,
   missingDetails,
   previewTotals,
-  KITCHEN_BADGE,
-  KITCHEN_LABEL,
   TYPE_LABEL,
   unitPriceFor,
   type DraftLine,
   type OrderContext,
 } from "./model";
+import { moreActions, ownTableIds } from "./more-actions";
+import { NoteDialog } from "./note-dialog";
 import { OpenOrdersDialog } from "./open-orders-dialog";
 import {
   ComboDialog,
@@ -69,14 +51,15 @@ import {
   PriceDialog,
   PriceListDialog,
 } from "./order-dialogs";
+import { DraftRound, KitchenChips, SentRounds, SplitParts } from "./order-lines";
+import { OrderTotals, OrderTypeBar } from "./order-totals";
 import { PaymentDialog } from "./payment-dialog";
 import { ReceiptDialog } from "./receipt-dialog";
 import { ReturnsDialog } from "./returns-dialog";
 import { SplitDialog, type SplitRequest } from "./split-dialog";
+import { NoticeToast, ReadyToast, useNotice, useReadyAlert } from "./toasts";
 import { VoidDialog } from "./void-dialog";
 
-/** A toast: a short bold headline and, below it, one small detail line. */
-type Notice = { kind: "error" | "ok"; text: string; detail?: string } | null;
 type Modal =
   | { kind: "delivery"; then?: "send" }
   | { kind: "note"; lineId: string }
@@ -99,17 +82,6 @@ type Modal =
   | null;
 
 const NEW_ORDER: OrderContext = { type: "takeaway" };
-
-const TYPE_ICON: Record<OrderType, typeof Bike> = {
-  dine_in: UtensilsCrossed,
-  takeaway: ShoppingBag,
-  delivery: Bike,
-};
-
-const ownTableIds = (o: OrderView) => [
-  ...(o.table ? [o.table.id] : []),
-  ...o.linkedTables.map((t) => t.id),
-];
 
 const STALL_KEY = "pos.stall";
 
@@ -150,11 +122,9 @@ export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
   const [category, setCategory] = useState<string | null>(null);
   // Owner 2026-12-10: stalls (food, ice cream, juice…) each have their own menu.
   // The device works one stall at a time, picked in the header and remembered.
-  const [stall, setStall] = useState<string | null>(null);
-  useEffect(() => setStall(localStorage.getItem(STALL_KEY)), []);
+  const [stall, storeStall] = useStoredChoice(STALL_KEY);
   const chooseStall = (id: string) => {
-    localStorage.setItem(STALL_KEY, id);
-    setStall(id);
+    storeStall(id);
     setCategory(null);
     setSearch("");
   };
@@ -167,37 +137,8 @@ export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
     enabled: modal?.kind === "floor",
     refetchInterval: 15_000,
   });
-  const [notice, setNotice] = useState<Notice>(null);
-  useEffect(() => {
-    if (!notice) return;
-    const t = setTimeout(() => setNotice(null), notice.kind === "ok" ? 3000 : 5000);
-    return () => clearTimeout(t);
-  }, [notice]);
-  // Owner 2026-12-10: a dine-in order the kitchen finished shows a toast now and
-  // again every minute until the kitchen marks it served.
-  const readyKey = (ordersQ.data?.orders ?? [])
-    .filter((o) => o.type === "dine_in" && o.kitchenReady.length > 0)
-    .map((o) => o.id)
-    .join(",");
-  const [readyShown, setReadyShown] = useState(false);
-  const seenReady = useRef<string[]>([]);
-  useEffect(() => {
-    const ids = readyKey ? readyKey.split(",") : [];
-    const fresh = ids.some((id) => !seenReady.current.includes(id));
-    seenReady.current = ids;
-    if (ids.length === 0) {
-      setReadyShown(false);
-      return;
-    }
-    if (fresh) setReadyShown(true);
-    const every = setInterval(() => setReadyShown(true), 60_000);
-    return () => clearInterval(every);
-  }, [readyKey]);
-  useEffect(() => {
-    if (!readyShown) return;
-    const t = setTimeout(() => setReadyShown(false), 10_000);
-    return () => clearTimeout(t);
-  }, [readyShown]);
+  const [notice, setNotice] = useNotice();
+  const readyAlert = useReadyAlert(ordersQ.data?.orders ?? []);
   const [busy, setBusy] = useState(false);
   const [flash, setFlash] = useState<string | null>(null);
   // One server order per new-order attempt: a retried Send never opens two (rule 8).
@@ -212,7 +153,7 @@ export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
 
   if (menuQ.isError) {
     return (
-      <Shell onLock={() => void lock("manual")}>
+      <Shell onLogOut={() => void lock("manual")}>
         <main className="flex flex-1 flex-col items-center justify-center gap-4 p-6">
           <p role="alert" className="text-destructive text-lg">
             The menu could not be loaded: {menuQ.error.message}
@@ -226,15 +167,12 @@ export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
   }
   if (!menu || !totals) {
     return (
-      <Shell onLock={() => void lock("manual")}>
+      <Shell onLogOut={() => void lock("manual")}>
         <main className="flex flex-1 items-center justify-center text-lg">Loading the menu…</main>
       </Shell>
     );
   }
 
-  const readyOrders = (ordersQ.data?.orders ?? []).filter(
-    (o) => o.type === "dine_in" && o.kitchenReady.length > 0,
-  );
   const fail = (e: unknown) => {
     if (e instanceof ApprovalCancelled) return;
     setNotice({ kind: "error", text: e instanceof Error ? e.message : "Something went wrong" });
@@ -660,120 +598,23 @@ export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
     }
   };
 
-  const moreActions = () => {
-    const split = (order?.splits.length ?? 0) > 0;
-    const hasOrder = order !== null;
-    return [
+  const more = () =>
+    moreActions(
+      { order, type, hasDrafts: drafts.length > 0, canPay },
       {
-        label: "Bill discount",
-        hint: hasOrder
-          ? order.billDiscount
-            ? "Change or remove"
-            : "% or amount"
-          : "Send the order first",
-        disabled: !hasOrder,
-        onClick: () => setModal({ kind: "discount", lineId: null }),
+        discount: () => setModal({ kind: "discount", lineId: null }),
+        openItem: () => setModal({ kind: "open-item" }),
+        priceList: () => setModal({ kind: "price-list" }),
+        guestBill: () => void printPreBill(),
+        split: () => setModal({ kind: "split" }),
+        unsplit: () => void adjust("unsplit", {}, "Split undone"),
+        floor: (mode) => setModal({ kind: "floor", mode }),
+        moveItems: () => setModal({ kind: "move-items" }),
+        release: () => void adjust("release", {}, "Table released"),
+        returns: () => setModal({ kind: "returns" }),
+        voidOrder: () => setModal({ kind: "void-order" }),
       },
-      {
-        label: "Open item",
-        hint: "Not on the menu",
-        onClick: () => setModal({ kind: "open-item" }),
-      },
-      {
-        label: "Price list",
-        hint: order?.priceList?.name ?? "Automatic",
-        disabled: !hasOrder,
-        onClick: () => setModal({ kind: "price-list" }),
-      },
-      {
-        label: "Guest bill",
-        hint: order?.preBillPrinted ? "Printed · reprint" : "Pre-bill, not a receipt",
-        disabled: !hasOrder || split,
-        onClick: () => void printPreBill(),
-      },
-      split
-        ? {
-            label: "Undo split",
-            hint: "While no part is paid",
-            disabled: order?.splits.some((p) => p.status === "paid") ?? true,
-            onClick: () => void adjust("unsplit", {}, "Split undone"),
-          }
-        : {
-            label: "Split bill",
-            hint: "By items or equally",
-            disabled: !hasOrder || drafts.length > 0,
-            onClick: () => setModal({ kind: "split" }),
-          },
-      ...(order?.type === "dine_in" || (!order && ctx.type === "dine_in")
-        ? [
-            {
-              label: "Transfer table",
-              hint: order?.table ? `From ${order.table.name}` : "Send the order first",
-              disabled: !hasOrder || split,
-              onClick: () =>
-                order &&
-                setModal({
-                  kind: "floor",
-                  mode: {
-                    kind: "transfer",
-                    orderId: order.id,
-                    tableIds: ownTableIds(order),
-                    label: `Table ${order.table?.name ?? ""}`,
-                  },
-                }),
-            },
-            {
-              label: "Move items",
-              hint: "To another table",
-              disabled: !hasOrder || split || drafts.length > 0,
-              onClick: () => setModal({ kind: "move-items" }),
-            },
-            {
-              label: "Merge tables",
-              hint:
-                (order?.linkedTables.length ?? 0) > 0
-                  ? `With ${order!.linkedTables.map((t) => t.name).join(", ")}`
-                  : "One order for a big group",
-              disabled: !hasOrder || split,
-              onClick: () =>
-                order &&
-                setModal({
-                  kind: "floor",
-                  mode: {
-                    kind: "merge",
-                    orderId: order.id,
-                    tableIds: ownTableIds(order),
-                    label: `Table ${order.table?.name ?? ""}`,
-                  },
-                }),
-            },
-            {
-              label: "Release table",
-              hint: "Opened by mistake",
-              disabled: !hasOrder || order.lines.some((l) => l.status !== "voided"),
-              onClick: () => void adjust("release", {}, "Table released"),
-            },
-          ]
-        : []),
-      // RET1: returns of paid bills, for the roles that take payment; always a manager PIN.
-      ...(canPay
-        ? [
-            {
-              label: "Return a bill",
-              hint: "Refund a paid bill · Manager PIN",
-              onClick: () => setModal({ kind: "returns" }),
-            },
-          ]
-        : []),
-      {
-        label: "Void order",
-        hint: "Manager PIN",
-        danger: true,
-        disabled: !hasOrder,
-        onClick: () => setModal({ kind: "void-order" }),
-      },
-    ];
-  };
+    );
 
   // ── Layout ───────────────────────────────────────────────────────────────
 
@@ -795,7 +636,6 @@ export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
   );
   // Voided items leave the cart (owner 2026-12-09); they stay on the server for audit and the Z.
   const sentLines = (order?.lines ?? []).filter((l) => l.status !== "voided");
-  const rounds = [...new Set(sentLines.map((l) => l.roundNumber ?? 0))];
   const nextRound = Math.max(0, ...(order?.lines ?? []).map((l) => l.roundNumber ?? 0)) + 1;
   const orderTitle = order
     ? order.table
@@ -817,7 +657,7 @@ export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
 
   return (
     <Shell
-      onLock={() => void lock("manual")}
+      onLogOut={() => void lock("manual")}
       right={
         stalls.length > 1 && (
           <StallSelect stalls={stalls} value={currentStall} onChange={chooseStall} />
@@ -854,26 +694,7 @@ export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
                   ? `Order ${order.number} · ${TYPE_LABEL[order.type]}${order.guests ? ` · ${order.guests} guests` : ""} · since ${hhmm(order.openedAt)}`
                   : `New order · ${TYPE_LABEL[ctx.type]}`}
               </p>
-              {order && order.kitchen.stations.length > 0 && (
-                <p className="mt-1 flex flex-wrap gap-1" data-testid="kitchen-status">
-                  {order.kitchen.stations.map((k, i) => {
-                    const status = k.status === "completed" ? "served" : k.status;
-                    const by =
-                      k.status === "cooking" && k.acceptedAt && k.estimateMin
-                        ? ` · ready by ${hhmm(new Date(Date.parse(k.acceptedAt) + k.estimateMin * 60_000).toISOString())}`
-                        : "";
-                    return (
-                      <span
-                        key={i}
-                        className={`rounded px-1.5 py-0.5 text-xs font-semibold ${KITCHEN_BADGE[status]}`}
-                      >
-                        {k.station}: {KITCHEN_LABEL[status]}
-                        {by}
-                      </span>
-                    );
-                  })}
-                </p>
-              )}
+              {order && <KitchenChips order={order} />}
             </div>
             {order?.type === "delivery" && (
               <p className="text-muted-foreground w-full text-sm">
@@ -890,530 +711,90 @@ export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
                 Tap items on the right to add them.
               </p>
             )}
-            {rounds.map((r) => (
-              <div key={r} className="mb-3">
-                <p className="text-muted-foreground text-xs font-bold tracking-wide uppercase">
-                  Round {r} · sent
-                </p>
-                {sentLines
-                  .filter((l) => (l.roundNumber ?? 0) === r && !l.parentLineId)
-                  .map((l) => {
-                    const voided = l.status === "voided";
-                    const parts = sentLines.filter((c) => c.parentLineId === l.id);
-                    const on = selectedSent === l.id && !voided;
-                    return (
-                      <div
-                        key={l.id}
-                        onClick={(e) => {
-                          if ((e.target as HTMLElement).closest("button")) return;
-                          setSelectedSent(on ? null : l.id);
-                        }}
-                        className={`my-1.5 cursor-pointer rounded-lg border-2 px-2.5 py-1.5 shadow-sm ${on ? "border-brand bg-brand-soft" : "bg-card border-border hover:border-brand/50"}`}
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <button
-                            type="button"
-                            disabled={voided}
-                            aria-expanded={on}
-                            onClick={() => setSelectedSent(on ? null : l.id)}
-                            className={`flex-1 text-left ${voided ? "text-muted-foreground line-through" : ""}`}
-                          >
-                            <span className="block text-base">
-                              {l.quantity} × {l.name}
-                              {l.isOpenItem && (
-                                <span className="text-muted-foreground text-xs"> · open item</span>
-                              )}
-                              {l.priceOverridden && (
-                                <span className="text-muted-foreground text-xs">
-                                  {" "}
-                                  · price changed
-                                </span>
-                              )}
-                            </span>
-                            {l.addons.length > 0 && (
-                              <span className="text-muted-foreground block text-sm">
-                                + {l.addons.map((a) => a.name).join(" · + ")}
-                              </span>
-                            )}
-                            {parts.map((c) => (
-                              <span key={c.id} className="text-muted-foreground block text-sm">
-                                · {c.name}
-                              </span>
-                            ))}
-                            {l.note && (
-                              <span className="block text-sm text-amber-800 dark:text-amber-300">
-                                {l.note}
-                              </span>
-                            )}
-                            {l.kitchenRejected && !voided && (
-                              <span className="text-destructive block text-sm font-semibold">
-                                Kitchen: {l.kitchenRejected} · void it
-                              </span>
-                            )}
-                            {l.discount && !voided && (
-                              <span className="text-brand block text-sm font-semibold">
-                                Discount {discountLabel(l.discount, rs)} · {l.discount.reason}
-                              </span>
-                            )}
-                            {voided && <span className="block text-xs no-underline">VOID</span>}
-                          </button>
-                          <LinePrice
-                            grossMinor={BigInt(l.grossMinor)}
-                            discountMinor={voided ? 0n : BigInt(l.lineDiscountMinor)}
-                            voided={voided}
-                          />
-                        </div>
-                        {/* Actions sit in the bottom-right corner (owner 2026-12-09). */}
-                        {(on || !voided) && (
-                          <div className="mt-1 flex items-end gap-2">
-                            {on && (
-                              <div className="grid flex-1 grid-cols-2 gap-2">
-                                <Button
-                                  variant="outline"
-                                  className="h-10 border-2"
-                                  onClick={() => setModal({ kind: "discount", lineId: l.id })}
-                                >
-                                  {l.discount ? "Change discount" : "Discount"}
-                                </Button>
-                                <Button
-                                  variant="outline"
-                                  className="h-10 border-2"
-                                  onClick={() => setModal({ kind: "price", lineId: l.id })}
-                                >
-                                  Price
-                                </Button>
-                              </div>
-                            )}
-                            {!voided && (
-                              <button
-                                type="button"
-                                aria-label={`Void ${l.name}`}
-                                title="Void"
-                                className="text-destructive hover:border-destructive ml-auto inline-flex size-10 items-center justify-center rounded-md border-2"
-                                onClick={() =>
-                                  setModal({ kind: "void-line", lineId: l.id, name: l.name })
-                                }
-                              >
-                                <Trash2 className="size-5" aria-hidden="true" />
-                              </button>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-              </div>
-            ))}
-
-            {drafts.length > 0 && (
-              <div>
-                <p className="text-xs font-bold tracking-wide text-amber-700 uppercase dark:text-amber-400">
-                  {order ? `Round ${nextRound} · ` : ""}Not sent
-                </p>
-                {drafts.map((d) => {
-                  const on = selected === d.id;
-                  return (
-                    <div
-                      key={d.id}
-                      onClick={(e) => {
-                        if ((e.target as HTMLElement).closest("button")) return;
-                        setSelected(on ? null : d.id);
-                      }}
-                      className={`my-1.5 cursor-pointer rounded-lg border-2 px-2.5 py-1.5 shadow-sm ${on ? "border-brand bg-brand-soft" : "bg-card border-border hover:border-brand/50"}`}
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <button
-                          type="button"
-                          className="min-w-0 flex-1 text-left"
-                          onClick={() => setSelected(on ? null : d.id)}
-                          aria-expanded={on}
-                        >
-                          <span className="block text-base font-semibold">
-                            {d.qty} × {d.name}
-                          </span>
-                          {d.addonNames.length > 0 && (
-                            <span className="text-muted-foreground block text-sm">
-                              + {d.addonNames.join(" · + ")}
-                            </span>
-                          )}
-                          {d.note && (
-                            <span className="block text-sm text-amber-800 dark:text-amber-300">
-                              {d.note}
-                            </span>
-                          )}
-                        </button>
-                        <LinePrice
-                          grossMinor={d.unitPriceMinor * BigInt(d.qty)}
-                          discountMinor={0n}
-                        />
-                      </div>
-                      {/* Quantity on the left when selected; note and bin in the bottom-right corner. */}
-                      <div className="mt-1 flex items-center gap-2">
-                        {on && (
-                          <>
-                            <Button
-                              size="touch"
-                              variant="outline"
-                              className="border-2"
-                              aria-label="One less"
-                              onClick={() => changeQty(d.id, -1)}
-                            >
-                              <Minus />
-                            </Button>
-                            <span
-                              className="w-10 text-center text-2xl font-bold"
-                              aria-live="polite"
-                            >
-                              {d.qty}
-                            </span>
-                            <Button
-                              size="touch"
-                              variant="outline"
-                              className="border-2"
-                              aria-label="One more"
-                              onClick={() => changeQty(d.id, 1)}
-                            >
-                              <Plus />
-                            </Button>
-                          </>
-                        )}
-                        <div className="ml-auto flex gap-1">
-                          <button
-                            type="button"
-                            aria-label={`Note for ${d.name}`}
-                            title="Note for the kitchen"
-                            onClick={() => setModal({ kind: "note", lineId: d.id })}
-                            className={`inline-flex size-10 items-center justify-center rounded-md border-2 ${
-                              d.note
-                                ? "border-brand bg-brand text-primary-foreground"
-                                : "hover:border-brand"
-                            }`}
-                          >
-                            <StickyNote className="size-5" aria-hidden="true" />
-                          </button>
-                          <button
-                            type="button"
-                            aria-label={`Remove ${d.name}`}
-                            title="Remove"
-                            onClick={() => setDrafts((ds) => ds.filter((x) => x.id !== d.id))}
-                            className="text-destructive hover:border-destructive inline-flex size-10 items-center justify-center rounded-md border-2"
-                          >
-                            <Trash2 className="size-5" aria-hidden="true" />
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
+            <SentRounds
+              lines={sentLines}
+              selected={selectedSent}
+              onSelect={setSelectedSent}
+              onDiscount={(lineId) => setModal({ kind: "discount", lineId })}
+              onPrice={(lineId) => setModal({ kind: "price", lineId })}
+              onVoid={(l) => setModal({ kind: "void-line", lineId: l.id, name: l.name })}
+            />
+            <DraftRound
+              drafts={drafts}
+              round={order ? nextRound : null}
+              selected={selected}
+              onSelect={setSelected}
+              onQty={changeQty}
+              onNote={(lineId) => setModal({ kind: "note", lineId })}
+              onRemove={(id) => setDrafts((ds) => ds.filter((x) => x.id !== id))}
+            />
           </div>
 
-          {order && order.splits.length > 0 && (
-            <section className="border-t p-3" aria-label="Split bill">
-              <p className="text-muted-foreground mb-2 text-xs font-bold tracking-wide uppercase">
-                Split bill · {order.splits.filter((p) => p.status === "paid").length} of{" "}
-                {order.splits.length} paid
-              </p>
-              <div className="grid gap-2">
-                {order.splits.map((p) => (
-                  <div
-                    key={p.billId}
-                    className={`flex items-center justify-between gap-2 rounded-lg border-2 p-2 ${p.status === "paid" ? "opacity-60" : ""}`}
-                  >
-                    <div>
-                      <p className="font-bold">
-                        Part {p.part} · Rs. {rs(p.totalMinor)}
-                      </p>
-                      <p className="text-muted-foreground text-sm">
-                        {p.status === "paid"
-                          ? `Paid · ${p.number}`
-                          : p.lines.map((l) => `${l.quantity} × ${l.name}`).join(", ")}
-                      </p>
-                    </div>
-                    <div className="flex gap-2">
-                      <Button
-                        size="touch"
-                        variant="outline"
-                        className="border-2"
-                        onClick={() => void printPart(p.billId)}
-                      >
-                        Print
-                      </Button>
-                      {p.status === "open" && canPay && (
-                        <Button
-                          size="touch"
-                          onClick={() => setModal({ kind: "pay", order, part: p })}
-                        >
-                          Pay part {p.part}
-                        </Button>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </section>
+          {order && (
+            <SplitParts
+              parts={order.splits}
+              canPay={canPay}
+              onPrint={(billId) => void printPart(billId)}
+              onPay={(part) => setModal({ kind: "pay", order, part })}
+            />
           )}
 
-          <div className="border-t p-3" aria-label="Totals">
-            <TotalRow label="Subtotal" value={totals.subtotalMinor} />
-            {totals.lineDiscountMinor > 0n && (
-              <TotalRow label="Line discounts" value={-totals.lineDiscountMinor} />
-            )}
-            {totals.billDiscountMinor > 0n && order?.billDiscount && (
-              <TotalRow
-                label={`Discount ${discountLabel(order.billDiscount, rs)} · ${order.billDiscount.reason}`}
-                value={-totals.billDiscountMinor}
-              />
-            )}
-            {totals.serviceChargeMinor > 0n && (
-              <TotalRow
-                label={`Service charge ${menu.totals.serviceCharge?.ratePercent ?? ""}%`}
-                value={totals.serviceChargeMinor}
-              />
-            )}
-            {totals.taxes
-              .filter((t) => t.amountMinor > 0n)
-              .map((t) => (
-                <TotalRow
-                  key={t.id}
-                  label={t.inclusive ? `${t.name} (incl.)` : t.name}
-                  value={t.amountMinor}
-                />
-              ))}
-            {totals.deliveryChargeMinor > 0n && (
-              <TotalRow label="Delivery" value={totals.deliveryChargeMinor} />
-            )}
-            {totals.roundingMinor !== 0n && (
-              <TotalRow label="Rounding" value={totals.roundingMinor} />
-            )}
-            <div className="mt-1 flex items-baseline justify-between">
-              <span className="text-2xl font-bold">Total</span>
-              <span className="text-3xl font-bold" data-testid="total">
-                Rs. {rs(totals.totalMinor)}
-              </span>
-            </div>
-          </div>
-
-          {/* Owner request 2026-12-09: order type and More as four tiles in
-              their own band under the totals. A sent order keeps its type, so
-              the switch then only shows it. */}
-          <div className="border-t p-3">
-            <div className="grid grid-cols-2 gap-3">
-              <div role="radiogroup" aria-label="Order type" className="contents">
-                {(["dine_in", "takeaway", "delivery"] as OrderType[]).map((t) => {
-                  const on = type === t;
-                  const Icon = TYPE_ICON[t];
-                  return (
-                    <button
-                      key={t}
-                      type="button"
-                      role="radio"
-                      aria-checked={on}
-                      disabled={order !== null && !on}
-                      onClick={() => !order && chooseType(t)}
-                      className={`flex h-14 items-center justify-center gap-2 rounded-xl border-2 px-2 text-base font-bold shadow-sm transition active:scale-95 disabled:opacity-40 ${
-                        on ? "border-ink bg-ink text-ink-foreground" : "bg-card hover:border-brand"
-                      }`}
-                    >
-                      <Icon className="size-6" aria-hidden="true" />
-                      {TYPE_LABEL[t]}
-                    </button>
-                  );
-                })}
-              </div>
-              <button
-                type="button"
-                onClick={() => setModal({ kind: "more" })}
-                className="bg-card hover:border-brand flex h-14 items-center justify-center gap-2 rounded-xl border-2 px-2 text-base font-bold shadow-sm transition active:scale-95"
-              >
-                <Menu className="size-6" aria-hidden="true" />
-                More
-              </button>
-            </div>
-          </div>
+          <OrderTotals
+            totals={totals}
+            order={order}
+            serviceChargePercent={menu.totals.serviceCharge?.ratePercent ?? null}
+          />
+          <OrderTypeBar
+            type={type}
+            locked={order !== null}
+            onChoose={chooseType}
+            onMore={() => setModal({ kind: "more" })}
+          />
         </section>
 
-        {/* Categories (middle) */}
-        <nav
-          aria-label="Menu categories"
-          className="bg-muted/40 flex gap-2 overflow-x-auto border-r p-3 lg:flex-col lg:overflow-y-auto"
-        >
-          {shownCategories.map((c) => {
-            const on = !q && currentCategory === c.id;
-            return (
-              <button
-                key={c.id}
-                type="button"
-                aria-current={on}
-                onClick={() => {
-                  setCategory(c.id);
-                  setSearch("");
-                }}
-                className={`min-h-14 shrink-0 rounded-lg border-2 px-3 text-left text-base font-bold ${
-                  on ? "bg-ink text-ink-foreground" : "bg-background"
-                }`}
-              >
-                {c.name}
-              </button>
-            );
-          })}
-        </nav>
+        <CategoryRail
+          categories={shownCategories}
+          current={q ? null : (currentCategory ?? null)}
+          onPick={(id) => {
+            setCategory(id);
+            setSearch("");
+          }}
+        />
 
         {/* Items and actions (right) */}
         <section aria-label="Menu" className="flex min-h-0 flex-col">
-          <div className="flex gap-2 p-3">
-            <label className="bg-background flex h-12 flex-1 items-center gap-2 rounded-lg border-2 px-3">
-              <Search className="text-muted-foreground size-5" aria-hidden="true" />
-              <input
-                className="h-full flex-1 bg-transparent text-base outline-none"
-                placeholder='Search: type "kot" for Kottu…'
-                aria-label="Search the menu"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-              />
-            </label>
-            <Button
-              size="touch"
-              variant="outline"
-              className="h-12 border-2"
-              onClick={() => setModal({ kind: "open-item" })}
-            >
-              <Plus aria-hidden="true" /> Open item
-            </Button>
-          </div>
-          <div className="grid min-h-0 flex-1 auto-rows-min grid-cols-2 gap-3 overflow-y-auto p-3 pt-0 sm:grid-cols-3 xl:grid-cols-4">
-            {visible.map((i) => {
-              const off = i.soldOut || !i.available[type];
-              return (
-                <button
-                  key={i.id}
-                  type="button"
-                  disabled={off}
-                  onClick={() => tapItem(i)}
-                  className={`flex min-h-24 flex-col justify-between rounded-lg border-2 p-3 text-left transition-colors ${
-                    flash === i.id ? "border-brand bg-brand-soft" : "bg-background"
-                  } ${off ? "opacity-50" : "hover:border-brand"}`}
-                >
-                  <span className="text-base leading-tight font-bold">{i.name}</span>
-                  <span
-                    className={off ? "text-destructive text-sm font-bold" : "text-muted-foreground"}
-                  >
-                    {i.soldOut
-                      ? "SOLD OUT"
-                      : !i.available[type]
-                        ? "Not for this order type"
-                        : rs(i.prices[type])}
-                  </span>
-                </button>
-              );
-            })}
-            {visible.length === 0 && (
-              <p className="text-muted-foreground col-span-full">Nothing found.</p>
-            )}
-          </div>
-
-          {/* Same height as the cart's 2 x 2 tile band so both bottom bands line up (owner 2026-12-09). */}
-          <div className="border-t p-3">
-            <div className={`grid gap-3 ${canPay ? "grid-cols-[2fr_1fr]" : "grid-cols-1"}`}>
-              <Button
-                size="touch"
-                className="h-[7.75rem] text-2xl"
-                disabled={busy || drafts.length === 0}
-                onClick={() => void onSend()}
-              >
-                <ChefHat className="size-7" aria-hidden="true" />
-                {busy
-                  ? "Sending…"
-                  : `Send to kitchen${drafts.length ? ` (${drafts.reduce((a, d) => a + d.qty, 0)})` : ""}`}
-              </Button>
-              {canPay && (
-                <Button
-                  size="touch"
-                  className="bg-busy text-busy-foreground hover:bg-busy/85 h-[7.75rem] text-2xl"
-                  disabled={busy || !canPayNow}
-                  title={
-                    canPayNow
-                      ? undefined
-                      : preparing
-                        ? "The kitchen is still preparing this order"
-                        : "Send the order first, then open it to pay"
-                  }
-                  onClick={onPay}
-                >
-                  <Wallet className="size-7" aria-hidden="true" />
-                  <span className="flex flex-col items-start leading-tight">
-                    Pay
-                    {preparing && drafts.length === 0 && (
-                      <span data-testid="pay-waiting" className="text-sm font-semibold">
-                        Kitchen still preparing
-                      </span>
-                    )}
-                  </span>
-                </Button>
-              )}
-            </div>
-          </div>
+          <MenuItems
+            items={visible}
+            type={type}
+            search={search}
+            flash={flash}
+            onSearch={setSearch}
+            onTap={tapItem}
+            onOpenItem={() => setModal({ kind: "open-item" })}
+          />
+          <SendPayBar
+            draftCount={drafts.reduce((a, d) => a + d.qty, 0)}
+            busy={busy}
+            showPay={canPay}
+            canPay={canPayNow}
+            preparing={preparing}
+            onSend={() => void onSend()}
+            onPay={onPay}
+          />
         </section>
       </div>
 
-      {readyShown && readyOrders.length > 0 && (
-        <div className="fixed top-20 left-1/2 z-50 w-[min(26rem,calc(100vw-2rem))] -translate-x-1/2">
-          <button
-            type="button"
-            data-testid="ready-toast"
-            onClick={() => {
-              setReadyShown(false);
-              if (readyOrders.length === 1) openOrder(readyOrders[0]!.id);
-              else setModal({ kind: "floor", mode: { kind: "open" } });
-            }}
-            className="toast-in flex min-h-20 w-full items-center gap-3 rounded-xl bg-emerald-600 px-4 py-4 text-left text-white shadow-lg ring-4 ring-emerald-300"
-          >
-            <BellRing className="size-7 shrink-0 animate-bounce" aria-hidden="true" />
-            <span className="min-w-0 flex-1" role="alert">
-              <span className="block text-lg leading-snug font-bold">
-                {readyOrders.length === 1
-                  ? `${readyOrders[0]!.label} is ready`
-                  : `${readyOrders.length} tables are ready`}
-              </span>
-              <span className="block truncate text-sm opacity-90">
-                {readyOrders.length === 1
-                  ? `Order ${readyOrders[0]!.number} · ${readyOrders[0]!.kitchenReady.join(" & ")} · serve it now`
-                  : readyOrders.map((o) => o.label.replace(/^Table /, "T")).join(", ")}
-              </span>
-            </span>
-          </button>
-        </div>
+      {readyAlert.shown && readyAlert.ready.length > 0 && (
+        <ReadyToast
+          orders={readyAlert.ready}
+          onOpen={() => {
+            readyAlert.hide();
+            if (readyAlert.ready.length === 1) openOrder(readyAlert.ready[0]!.id);
+            else setModal({ kind: "floor", mode: { kind: "open" } });
+          }}
+        />
       )}
-
-      {/* Toasts (owner 2026-12-09): top right, over the screen, never moving the layout.
-          No close button: they fade on their own (ok 3 s, errors 5 s) and taps go through them. */}
-      <div
-        role={notice?.kind === "error" ? "alert" : "status"}
-        className="pointer-events-none fixed top-20 right-4 z-50 flex w-[min(20rem,calc(100vw-2rem))] justify-end"
-      >
-        {notice && (
-          <p
-            key={`${notice.text}|${notice.detail ?? ""}`}
-            data-testid="toast"
-            className={`toast-in flex min-h-20 w-auto max-w-full min-w-56 items-center gap-3 rounded-xl px-4 py-4 shadow-lg ${
-              notice.kind === "error" ? "bg-destructive text-white" : "bg-ink text-ink-foreground"
-            }`}
-          >
-            {notice.kind === "error" ? (
-              <CircleAlert className="size-6 shrink-0" aria-hidden="true" />
-            ) : (
-              <CircleCheck className="size-6 shrink-0" aria-hidden="true" />
-            )}
-            <span className="min-w-0 flex-1">
-              <span className="block text-base leading-snug font-bold">{notice.text}</span>
-              {notice.detail && (
-                <span className="block truncate text-sm opacity-85">{notice.detail}</span>
-              )}
-            </span>
-          </p>
-        )}
-      </div>
+      <NoticeToast notice={notice} />
 
       {modal?.kind === "addons" && (
         <AddonDialog
@@ -1647,9 +1028,7 @@ export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
       {modal?.kind === "split" && order && (
         <SplitDialog order={order} onSplit={split} onClose={() => setModal(null)} />
       )}
-      {modal?.kind === "more" && (
-        <MoreDialog actions={moreActions()} onClose={() => setModal(null)} />
-      )}
+      {modal?.kind === "more" && <MoreDialog actions={more()} onClose={() => setModal(null)} />}
       {modal?.kind === "returns" && (
         <ReturnsDialog
           csrf={csrf}
@@ -1671,69 +1050,22 @@ export function PosScreen({ realtimeUrl }: { realtimeUrl: string | null }) {
   );
 }
 
-/** Line price, top right; a line discount strikes the gross and shows the price after it. */
-function LinePrice({
-  grossMinor,
-  discountMinor,
-  voided = false,
-}: {
-  grossMinor: bigint;
-  discountMinor: bigint;
-  voided?: boolean;
-}) {
-  if (discountMinor > 0n)
-    return (
-      <span className="shrink-0 text-right tabular-nums">
-        <s className="text-muted-foreground mr-1.5 text-sm" aria-label={`was ${rs(grossMinor)}`}>
-          {rs(grossMinor)}
-        </s>
-        <span className="text-brand font-semibold">{rs(grossMinor - discountMinor)}</span>
-      </span>
-    );
-  return (
-    <span
-      className={`shrink-0 font-semibold tabular-nums ${voided ? "text-muted-foreground line-through" : ""}`}
-    >
-      {rs(grossMinor)}
-    </span>
-  );
-}
-
+/** The POS page: the shared header over the screen. */
 function Shell({
   children,
   left,
   right,
-  onLock,
+  onLogOut,
 }: {
   children: React.ReactNode;
   left?: React.ReactNode;
   right?: React.ReactNode;
-  onLock: () => void;
+  onLogOut: () => void;
 }) {
   return (
     <div className="flex h-dvh flex-col">
-      {/* Owner 2026-12-10: actions left, who and whether online in the middle, stall, theme and log out right. */}
-      <header className="border-brand bg-ink text-ink-foreground grid min-h-16 grid-cols-[1fr_auto_1fr] items-center gap-3 border-b-4 px-4 py-2">
-        <div className="flex flex-wrap items-center gap-3">{left}</div>
-        <UserStatus />
-        <div className="flex items-center justify-end gap-3">
-          {right}
-          <ThemeToggle />
-          <Button size="touch" variant="secondary" onClick={onLock}>
-            <LogOut aria-hidden="true" /> Log out
-          </Button>
-        </div>
-      </header>
+      <AppHeader left={left} right={right} onLogOut={onLogOut} />
       {children}
-    </div>
-  );
-}
-
-function TotalRow({ label, value }: { label: string; value: bigint }) {
-  return (
-    <div className="flex justify-between text-base">
-      <span>{label}</span>
-      <span>{rs(value)}</span>
     </div>
   );
 }
